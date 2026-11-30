@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="FC Remote" />
+<meta name="theme-color" content="#121212" />
+<link rel="apple-touch-icon" href="/logo.png" />
+<link rel="icon" href="/logo.png" />
+<title>FC Theatre Remote</title>
+<style>
+  :root { --bg:#121212; --panel:#1c1c1c; --panel2:#262626; --line:#2e2e2e; --text:#f1f1f1; --dim:#9a9a9a; --orange:#cf8035; --green:#4cc27a; --red:#e0524a; --amber:#e5b33c;
+    --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  [hidden] { display:none !important; }
+  html,body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; -webkit-user-select:none; user-select:none; overscroll-behavior:none; }
+  body { padding: env(safe-area-inset-top) env(safe-area-inset-right) calc(env(safe-area-inset-bottom) + 12px) env(safe-area-inset-left); }
+  button { font:inherit; color:inherit; border:none; cursor:pointer; touch-action:manipulation; }
+  .mono { font-family:var(--mono); font-variant-numeric:tabular-nums; }
+  header { display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:5; }
+  header img { width:34px; height:34px; object-fit:contain; }
+  .ht { flex:1; min-width:0; line-height:1.15; }
+  .ht b { display:block; letter-spacing:.25em; font-size:13px; }
+  .ht span { font-size:12px; color:var(--dim); display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .conn { display:flex; align-items:center; gap:6px; font-size:11px; color:var(--dim); }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--red); box-shadow:0 0 8px var(--red); }
+  .conn.ok .dot { background:var(--green); box-shadow:0 0 8px var(--green); }
+  main { padding:12px 14px; display:grid; gap:12px; }
+  .standby { background:linear-gradient(135deg, rgba(207,128,53,.18), rgba(207,128,53,.04)); border:1px solid rgba(207,128,53,.35); border-radius:14px; padding:12px 14px; }
+  .sb-l { font-size:10px; letter-spacing:.25em; color:var(--orange); font-weight:700; }
+  .sb-c { display:flex; align-items:baseline; gap:10px; margin-top:4px; min-width:0; }
+  .sb-n { font-family:var(--mono); font-weight:800; font-size:30px; }
+  .sb-name { font-size:20px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sb-notes { color:var(--dim); font-style:italic; font-size:13px; margin-top:3px; min-height:16px; }
+  .go { width:100%; height:150px; border-radius:18px; border:2px solid var(--orange); background:radial-gradient(circle at 50% 30%, #e8994f, #cf8035 55%, #9d5c27); color:#121212;
+    font-size:64px; font-weight:900; letter-spacing:.14em; padding-left:.14em; box-shadow:0 8px 30px rgba(207,128,53,.3), inset 0 1px 0 rgba(255,255,255,.3); transition:transform .06s, filter .1s; }
+  .go:active, .go.flash { transform:scale(.98); filter:brightness(1.25); }
+  .go:disabled { filter:grayscale(1) brightness(.45); }
+  .nav { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .row3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; }
+  .b { background:var(--panel2); border:1px solid var(--line); border-radius:12px; padding:14px 6px; font-weight:700; font-size:13px; letter-spacing:.06em; display:flex; flex-direction:column; align-items:center; gap:3px; }
+  .b i { font-style:normal; font-size:20px; line-height:1; }
+  .b:active { background:#333; }
+  .b.on { border-color:var(--amber); color:var(--amber); background:#3b3220; }
+  .b.warn { border-color:#6b5320; }
+  .b.danger { border-color:#6b2a26; color:#ff8a80; }
+  .nav .b { flex-direction:row; justify-content:center; gap:8px; padding:11px; font-size:13px; }
+  h3 { font-size:10px; letter-spacing:.22em; color:var(--dim); margin:6px 2px 0; display:flex; align-items:center; gap:8px; }
+  .pill { background:var(--panel2); border-radius:9px; padding:1px 7px; color:var(--text); letter-spacing:0; font-family:var(--mono); }
+  .act { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 12px; position:relative; overflow:hidden; }
+  .act::before { content:''; position:absolute; left:0; top:0; bottom:0; width:4px; background:var(--c, var(--green)); }
+  .at { display:flex; align-items:center; gap:8px; }
+  .an { font-family:var(--mono); font-weight:700; color:var(--green); }
+  .al { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:600; }
+  .ab { display:flex; gap:6px; }
+  .ab button { width:40px; height:36px; border-radius:9px; background:var(--panel2); border:1px solid var(--line); font-size:15px; }
+  .bar { height:6px; background:#0b0b0b; border-radius:3px; overflow:hidden; margin:9px 0 5px; }
+  .fill { height:100%; background:var(--green); width:0; }
+  .act.paused .fill { background:var(--amber); }
+  .act.stopping .fill { background:var(--red); }
+  .times { display:flex; justify-content:space-between; font-family:var(--mono); font-size:12px; color:var(--dim); }
+  .rem { color:var(--text); font-size:15px; }
+  .act.ending .rem { color:var(--amber); }
+  .empty { color:#666; text-align:center; font-style:italic; padding:10px 0; font-size:14px; }
+  .cues { display:grid; gap:6px; }
+  .cue { display:flex; align-items:center; gap:10px; background:var(--panel); border:1px solid var(--line); border-radius:11px; padding:8px 8px 8px 12px; min-height:52px; }
+  .cue.sb { border-color:var(--orange); background:#2a2018; }
+  .cue.playing { border-color:rgba(76,194,122,.5); }
+  .cc { width:4px; align-self:stretch; border-radius:2px; flex-shrink:0; }
+  .cn { font-family:var(--mono); font-weight:700; width:42px; flex-shrink:0; }
+  .cue.playing .cn { color:var(--green); }
+  .ct { flex:1; min-width:0; line-height:1.2; }
+  .ct b { display:block; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ct span { font-size:11px; color:var(--dim); }
+  .tag { font-size:9px; font-weight:800; letter-spacing:.1em; padding:2px 5px; border-radius:4px; background:#2a2a2a; margin-right:6px; }
+  .tag.audio { color:#5aa2e0; } .tag.fade { color:var(--amber); } .tag.stop { color:var(--red); }
+  .fire { width:46px; height:40px; border-radius:10px; background:var(--panel2); border:1px solid var(--line); font-size:16px; color:var(--green); flex-shrink:0; }
+  .fire.stop { color:#ff8a80; }
+  .master { display:flex; align-items:center; gap:10px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
+  .master label { font-size:10px; letter-spacing:.2em; color:var(--dim); font-weight:700; }
+  .master input { flex:1; accent-color:var(--orange); height:28px; }
+  .master span { width:64px; text-align:right; font-size:12px; }
+  .lock { display:flex; align-items:center; justify-content:space-between; font-size:12px; color:var(--dim); padding:2px; }
+  .lock label { display:flex; align-items:center; gap:8px; }
+  .lock input { accent-color:var(--orange); width:18px; height:18px; }
+  body.locked .cue .fire, body.locked .master input { pointer-events:none; opacity:.35; }
+  .overlay { position:fixed; inset:0; background:rgba(0,0,0,.85); display:flex; align-items:center; justify-content:center; z-index:20; padding:20px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:22px; width:100%; max-width:340px; text-align:center; }
+  .card img { width:56px; }
+  .card h2 { margin:10px 0 4px; font-size:18px; }
+  .card p { color:var(--dim); font-size:14px; margin:0 0 14px; }
+  .card input { width:100%; font-size:28px; text-align:center; letter-spacing:.4em; padding:10px; border-radius:10px; border:1px solid #444; background:#111; color:var(--text); font-family:var(--mono); }
+  .card button { width:100%; margin-top:12px; padding:13px; border-radius:10px; background:var(--orange); color:#121212; font-weight:800; font-size:16px; }
+  .err { color:#ff8a80 !important; }
+  @media (min-width: 760px) {
+    main { grid-template-columns: 1fr 1fr; align-items:start; }
+    .col { display:grid; gap:12px; }
+    .go { height:190px; font-size:80px; }
+  }
+  @media (max-width: 759px) { .col { display:contents; } }
+</style>
+</head>
+<body>
+  <header>
+    <img src="/logo.png" alt="FC" />
+    <div class="ht"><b>FC THEATRE</b><span id="show">Connecting…</span></div>
+    <div class="conn" id="conn"><span class="dot"></span><span id="connText">Offline</span></div>
+  </header>
+
+  <main>
+    <div class="col">
+      <div class="standby">
+        <div class="sb-l">STANDING BY</div>
+        <div class="sb-c"><span class="sb-n" id="sbNum">—</span><span class="sb-name" id="sbName">—</span></div>
+        <div class="sb-notes" id="sbNotes"></div>
+      </div>
+      <button class="go" id="go">GO</button>
+      <div class="nav">
+        <button class="b" data-cmd="prev"><i>▲</i>Previous</button>
+        <button class="b" data-cmd="next"><i>▼</i>Next</button>
+      </div>
+      <div class="row3">
+        <button class="b" id="pause" data-cmd="pause"><i>❚❚</i>PAUSE</button>
+        <button class="b warn" data-cmd="fadeAll"><i>◢</i>FADE ALL</button>
+        <button class="b danger" data-cmd="stopAll"><i>■</i>STOP ALL</button>
+      </div>
+      <h3>NOW PLAYING <span class="pill" id="actCount">0</span></h3>
+      <div id="active" class="cues"><div class="empty">Silence.</div></div>
+    </div>
+    <div class="col">
+      <h3>CUES</h3>
+      <div class="cues" id="cues"></div>
+      <div class="master">
+        <label>MASTER</label>
+        <input type="range" id="master" min="-60" max="6" step="0.5" value="0" />
+        <span class="mono" id="masterVal">0.0 dB</span>
+      </div>
+      <div class="lock"><label><input type="checkbox" id="lock" /> Lock cue buttons (GO only)</label><span id="ver"></span></div>
+    </div>
+  </main>
+
+  <div class="overlay" id="pinBox" hidden>
+    <div class="card">
+      <img src="/logo.png" alt="" />
+      <h2>FC Theatre Remote</h2>
+      <p id="pinMsg">Enter the PIN shown in FC Theatre.</p>
+      <input id="pin" inputmode="numeric" maxlength="8" autocomplete="off" />
+      <button id="pinGo">Connect</button>
+    </div>
+  </div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  const fmt = (t) => { if (t == null || !isFinite(t)) return '∞'; t = Math.max(0, t); const m = Math.floor(t/60); return String(m).padStart(2,'0') + ':' + (t - m*60).toFixed(1).padStart(4,'0'); };
+  const fmtDb = (db) => db <= -60 ? '−∞ dB' : (db > 0 ? '+' : '') + Number(db).toFixed(1) + ' dB';
+
+  let pin = new URLSearchParams(location.search).get('pin') || localStorage.getItem('fcRemotePin') || '';
+  let es = null, state = null, cues = [], masterDragging = false;
+  if (localStorage.getItem('fcRemoteLock') === '1') { $('lock').checked = true; document.body.classList.add('locked'); }
+
+  function setConn(ok, text) { $('conn').classList.toggle('ok', ok); $('connText').textContent = text; }
+
+  async function connect() {
+    try {
+      const r = await fetch('/auth?pin=' + encodeURIComponent(pin), { cache: 'no-store' });
+      const j = await r.json();
+      if (!j.ok) { showPin(pin ? 'That PIN didn’t work. Try again.' : null); return; }
+    } catch { setConn(false, 'Offline'); setTimeout(connect, 2000); return; }
+    $('pinBox').hidden = true;
+    if (es) es.close();
+    es = new EventSource('/events?pin=' + encodeURIComponent(pin));
+    es.addEventListener('state', (e) => { setConn(true, 'Live'); render(JSON.parse(e.data)); });
+    es.onopen = () => setConn(true, 'Live');
+    es.onerror = () => { setConn(false, 'Reconnecting…'); if (es.readyState === 2) { es = null; setTimeout(connect, 2000); } };
+  }
+
+  function showPin(msg) {
+    $('pinBox').hidden = false;
+    $('pinMsg').textContent = msg || 'Enter the PIN shown in FC Theatre.';
+    $('pinMsg').classList.toggle('err', !!msg);
+    $('pin').value = '';
+    setTimeout(() => $('pin').focus(), 50);
+  }
+  $('pinGo').onclick = () => { pin = $('pin').value.trim(); localStorage.setItem('fcRemotePin', pin); connect(); };
+  $('pin').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('pinGo').click(); });
+
+  async function send(cmd, extra = {}) {
+    try {
+      const r = await fetch('/cmd?pin=' + encodeURIComponent(pin), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cmd, ...extra }) });
+      if (r.status === 401) showPin('PIN changed — enter the new one.');
+    } catch { setConn(false, 'Offline'); }
+  }
+  const buzz = (ms = 15) => { try { navigator.vibrate && navigator.vibrate(ms); } catch {} };
+
+  // GO with double-tap protection
+  let lastGo = 0;
+  $('go').addEventListener('click', () => {
+    const now = Date.now(); if (now - lastGo < 350) return; lastGo = now;
+    buzz(30); $('go').classList.add('flash'); setTimeout(() => $('go').classList.remove('flash'), 150);
+    send('go');
+  });
+  document.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', () => { buzz(); send(b.dataset.cmd); }));
+
+  $('cues').addEventListener('click', (e) => {
+    const row = e.target.closest('.cue'); if (!row) return;
+    const fire = e.target.closest('.fire');
+    if (fire) { if (document.body.classList.contains('locked')) return; buzz(); send(fire.classList.contains('stop') ? 'stopCue' : 'fire', { id: row.dataset.id }); }
+    else { buzz(8); send('standby', { id: row.dataset.id }); }
+  });
+  $('active').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-a]'); const card = e.target.closest('.act'); if (!b || !card) return;
+    buzz(); const inst = Number(card.dataset.inst);
+    if (b.dataset.a === 'stop') send('stopCue', { inst });
+    else if (b.dataset.a === 'fade') send('fadeCue', { inst });
+    else send('pauseInst', { inst });
+  });
+  const master = $('master');
+  master.addEventListener('input', () => { masterDragging = true; $('masterVal').textContent = fmtDb(+master.value); send('master', { value: +master.value }); });
+  master.addEventListener('change', () => setTimeout(() => (masterDragging = false), 600));
+  $('lock').addEventListener('change', (e) => { document.body.classList.toggle('locked', e.target.checked); localStorage.setItem('fcRemoteLock', e.target.checked ? '1' : '0'); });
+
+  function render(s) {
+    state = s;
+    if (s.cues) cues = s.cues;
+    $('show').textContent = s.show || 'Untitled Show';
+    const sb = s.standby;
+    $('sbNum').textContent = sb ? sb.number : '—';
+    $('sbName').textContent = sb ? sb.label : (cues.length ? 'End of show' : 'No cues');
+    $('sbNotes').textContent = sb ? (sb.notes || '') : '';
+    $('go').disabled = !sb;
+    $('pause').classList.toggle('on', !!s.paused);
+    if (!masterDragging) { master.value = s.masterDb; $('masterVal').textContent = fmtDb(s.masterDb); }
+
+    // Active
+    const act = s.active || [];
+    $('actCount').textContent = act.length;
+    const box = $('active');
+    if (!act.length) box.innerHTML = '<div class="empty">Silence.</div>';
+    else {
+      const ids = act.map((a) => a.id).join(',');
+      if (box.dataset.ids !== ids) {
+        box.innerHTML = act.map((a) => `<div class="act" data-inst="${a.id}" style="--c:${a.color || 'var(--green)'}">
+          <div class="at"><span class="an">${esc(a.number)}</span><span class="al">${esc(a.label)}</span>
+          <div class="ab"><button data-a="pause">❚❚</button><button data-a="fade">◢</button><button data-a="stop">■</button></div></div>
+          <div class="bar"><div class="fill"></div></div>
+          <div class="times"><span class="el"></span><span class="rem"></span></div></div>`).join('');
+        box.dataset.ids = ids;
+      }
+      act.forEach((a) => {
+        const c = box.querySelector(`.act[data-inst="${a.id}"]`); if (!c) return;
+        c.className = `act ${a.state}${a.remaining != null && a.remaining < 10 ? ' ending' : ''}`;
+        c.querySelector('.fill').style.width = (a.length ? Math.min(1, a.elapsed / a.length) * 100 : 0) + '%';
+        c.querySelector('.el').textContent = fmt(a.elapsed);
+        c.querySelector('.rem').textContent = a.loop ? '⟲ loop' : '-' + fmt(a.remaining);
+        c.querySelector('[data-a="pause"]').textContent = a.state === 'paused' ? '▶' : '❚❚';
+      });
+    }
+    if (!act.length) box.dataset.ids = '';
+
+    // Cue list
+    const playing = new Set(act.map((a) => a.cueId));
+    const list = $('cues');
+    const sig = cues.map((c) => c.id + c.number + c.label + c.color).join('|');
+    if (list.dataset.sig !== sig) {
+      list.innerHTML = cues.length ? cues.map((c) => `<div class="cue" data-id="${c.id}">
+        <span class="cc" style="background:${c.color || 'transparent'}"></span>
+        <span class="cn">${esc(c.number)}</span>
+        <div class="ct"><b>${esc(c.label)}</b><span><span class="tag ${c.type}">${c.type.toUpperCase()}</span>${c.len != null ? fmt(c.len) : ''}${c.hotkey ? ' · key ' + esc(c.hotkey) : ''}</span></div>
+        <button class="fire">▶</button></div>`).join('') : '<div class="empty">No cues in this show yet.</div>';
+      list.dataset.sig = sig;
+    }
+    list.querySelectorAll('.cue').forEach((r) => {
+      const isSb = sb && r.dataset.id === sb.id;
+      const isPlay = playing.has(r.dataset.id);
+      r.classList.toggle('sb', !!isSb);
+      r.classList.toggle('playing', isPlay);
+      const f = r.querySelector('.fire');
+      f.classList.toggle('stop', isPlay);
+      f.textContent = isPlay ? '■' : '▶';
+    });
+    if (s.version) $('ver').textContent = 'v' + s.version;
+  }
+
+  // Keep the screen awake where the browser allows it
+  async function wake() { try { if ('wakeLock' in navigator) await navigator.wakeLock.request('screen'); } catch {} }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { wake(); if (!es) connect(); } });
+  wake();
+  connect();
+})();
+</script>
+</body>
+</html>

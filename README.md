@@ -13,6 +13,7 @@ Live theatre sound-cue playback by **Freeman Creative**. Mac and Windows.
 - **Master volume, stereo meter and output-device choice** (for example a USB interface going to the board).
 - **Show Mode** locks editing for the performance.
 - **YouTube import.** Paste a link anywhere with ⌘/Ctrl+V, or click ▶ YouTube. The audio downloads to `Music/FC Theatre/YouTube` and appears as a new cue. The first time you use it, the app sets up the downloader (yt-dlp) automatically.
+- **Remote control from a phone or tablet.** Click **Remote** in the top bar and turn it on. Then scan the QR code, or type the address into any browser on the same Wi-Fi. You get GO, Previous/Next, Pause, Fade All, Stop All, the cue list with tap-to-fire, a Now Playing list, and master volume. A PIN is optional. No app needed.
 - **Saving.** Shows save as `.fcshow` files. Audio stays where it is on disk. If you keep the audio in a folder next to the show file, you can move the whole folder to another computer.
 
 ## Keyboard

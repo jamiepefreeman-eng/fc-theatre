@@ -388,8 +388,8 @@
     }
   });
 
-  function go() {
-    if (document.body.classList.contains('modal-open')) return;
+  function go(fromRemote = false) {
+    if (!fromRemote && document.body.classList.contains('modal-open')) return;
     const now = performance.now();
     if (now - lastGo < 250) return; // double-press protection
     lastGo = now;
@@ -1552,7 +1552,7 @@
   });
 
   // ───────────────────────── Buttons ─────────────────────────
-  $('btnGo').addEventListener('click', go);
+  $('btnGo').addEventListener('click', () => go());
   $('btnPause').addEventListener('click', pauseAll);
   $('btnFadeAll').addEventListener('click', fadeAll);
   $('btnStopAll').addEventListener('click', stopAll);
@@ -1702,6 +1702,208 @@
     },
     true
   );
+
+
+  // ───────────────────────── Remote control ─────────────────────────
+  const R = {
+    cfg: (() => {
+      try {
+        return { enabled: false, pin: '', port: 8615, ...JSON.parse(localStorage.getItem('fc-remote') || '{}') };
+      } catch {
+        return { enabled: false, pin: '', port: 8615 };
+      }
+    })(),
+    info: null,
+    cuesSig: '',
+    lastPush: 0,
+    pick: 0,
+  };
+  const saveRemoteCfg = () => localStorage.setItem('fc-remote', JSON.stringify(R.cfg));
+
+  function remoteUrl() {
+    if (!R.info || !R.info.running) return '';
+    const urls = [...R.info.urls, ...(R.info.bonjour ? [R.info.bonjour] : [])];
+    const base = urls[R.pick] || urls[0] || '';
+    return base;
+  }
+
+  function renderRemote() {
+    const on = !!(R.info && R.info.running);
+    $('btnRemote').classList.toggle('on', on);
+    $('remoteOn').checked = on;
+    $('remoteBody').hidden = !on;
+    if (!on) {
+      $('remoteClients').textContent = '';
+      return;
+    }
+    const urls = [...R.info.urls, ...(R.info.bonjour ? [R.info.bonjour] : [])];
+    if (!urls.length) {
+      $('remoteUrl').textContent = 'Not connected to a network';
+      $('qrBox').innerHTML = '';
+      return;
+    }
+    if (R.pick >= urls.length) R.pick = 0;
+    const base = urls[R.pick];
+    $('remoteUrl').textContent = base.replace(/^http:\/\//, '');
+    const pick = $('remoteUrlPick');
+    pick.hidden = urls.length < 2;
+    pick.innerHTML = urls.map((u, i) => `<option value="${i}">${esc(u.replace(/^http:\/\//, ''))}${i === 0 ? ' (recommended)' : ''}</option>`).join('');
+    pick.value = String(R.pick);
+    const qrUrl = R.cfg.pin ? `${base}/?pin=${encodeURIComponent(R.cfg.pin)}` : base;
+    try {
+      $('qrBox').innerHTML = window.FCQR.toSvg(qrUrl, { margin: 2 });
+    } catch {
+      $('qrBox').innerHTML = '';
+    }
+    if (document.activeElement !== $('remotePin')) $('remotePin').value = R.cfg.pin || '';
+    const n = R.info.clients || 0;
+    $('remoteClients').textContent = n ? `${n} device${n > 1 ? 's' : ''} connected` : 'No devices connected yet';
+  }
+
+  async function remoteStart() {
+    if (!fc.isDesktop) return toast('Remote control needs the desktop app');
+    try {
+      R.info = await fc.remoteStart(R.cfg.port, R.cfg.pin);
+      R.cfg.enabled = true;
+      R.cuesSig = '';
+      saveRemoteCfg();
+      pushRemote(true);
+    } catch (e) {
+      toast('Couldn’t start remote: ' + e.message, true, 6000);
+    }
+    renderRemote();
+  }
+  async function remoteStop() {
+    if (!fc.isDesktop) return;
+    R.info = await fc.remoteStop();
+    R.cfg.enabled = false;
+    saveRemoteCfg();
+    renderRemote();
+  }
+
+  function remoteSnapshot(includeCues) {
+    const sb = cueById(S.standbyId);
+    const snap = {
+      show: S.show.name,
+      version: $('appVersion').textContent.replace(/^v/, ''),
+      standby: sb ? { id: sb.id, number: sb.number, label: cueLabel(sb), notes: sb.notes || '' } : null,
+      paused: engine.anyPaused(),
+      masterDb: S.show.settings.masterDb,
+      active: [...engine.instances.values()].map((i) => {
+        const c = cueById(i.cueId) || i.cue;
+        const len = i.length;
+        const el = i.cue.loop ? i.elapsed() % len : i.elapsed();
+        return { id: i.id, cueId: i.cueId, number: c.number, label: cueLabel(c), color: c.color || '', state: i.state, loop: !!i.cue.loop, elapsed: el, length: len, remaining: i.cue.loop ? null : i.remaining() };
+      }),
+    };
+    if (includeCues) {
+      snap.cues = cues().map((c) => ({ id: c.id, number: c.number, label: cueLabel(c), type: c.type, color: c.color || '', len: cueLength(c), hotkey: keyLabel(c.hotkey) }));
+    }
+    return snap;
+  }
+
+  function pushRemote(force) {
+    if (!R.info || !R.info.running) return;
+    const now = performance.now();
+    if (!force && now - R.lastPush < 200) return;
+    R.lastPush = now;
+    const sig = cues().map((c) => `${c.id}|${c.number}|${cueLabel(c)}|${c.color}|${cueLength(c)}|${c.hotkey}`).join('\n');
+    const withCues = force || sig !== R.cuesSig;
+    R.cuesSig = sig;
+    fc.remoteState(remoteSnapshot(withCues));
+  }
+
+  function remoteCommand(cmd) {
+    const inst = cmd.inst != null ? engine.instances.get(Number(cmd.inst)) : null;
+    switch (cmd.cmd) {
+      case 'go':
+        go(true);
+        break;
+      case 'pause':
+        pauseAll();
+        break;
+      case 'fadeAll':
+        fadeAll();
+        break;
+      case 'stopAll':
+        stopAll();
+        break;
+      case 'fire': {
+        const c = cueById(cmd.id);
+        if (c) fireCue(c);
+        break;
+      }
+      case 'stopCue':
+        if (inst) inst.stop(0);
+        else if (cmd.id) engine.stopCue(cmd.id, 0.05);
+        break;
+      case 'fadeCue':
+        if (inst) inst.stop(Math.max(1, inst.cue.fadeOut || 0, S.show.settings.panicFade || 2));
+        break;
+      case 'pauseInst':
+        if (inst) inst.state === 'paused' ? inst.resume() : inst.pause();
+        renderActive();
+        break;
+      case 'standby':
+        if (cueById(cmd.id)) {
+          S.standbyId = cmd.id;
+          renderList();
+          updateStandby();
+          scrollToStandby();
+        }
+        break;
+      case 'next':
+        moveStandby(1);
+        break;
+      case 'prev':
+        moveStandby(-1);
+        break;
+      case 'master': {
+        const v = clamp(Number(cmd.value) || 0, -60, 6);
+        S.show.settings.masterDb = v;
+        $('masterVol').value = v;
+        $('masterVal').textContent = fmtDb(v);
+        engine.setMasterDb(v);
+        markDirty();
+        break;
+      }
+    }
+    pushRemote(true);
+  }
+
+  $('btnRemote').addEventListener('click', async () => {
+    if (fc.isDesktop) R.info = await fc.remoteInfo();
+    renderRemote();
+    openModal('remoteModal');
+  });
+  $('remoteOn').addEventListener('change', (e) => (e.target.checked ? remoteStart() : remoteStop()));
+  $('remoteUrlPick').addEventListener('change', (e) => {
+    R.pick = Number(e.target.value);
+    renderRemote();
+  });
+  async function setRemotePin(pin) {
+    R.cfg.pin = pin;
+    saveRemoteCfg();
+    if (fc.isDesktop && R.info && R.info.running) R.info = await fc.remoteSetPin(pin);
+    renderRemote();
+  }
+  $('remotePin').addEventListener('change', (e) => setRemotePin(e.target.value.replace(/\D/g, '').slice(0, 8)));
+  $('btnPinRandom').addEventListener('click', () => setRemotePin(String(Math.floor(1000 + Math.random() * 9000))));
+  $('btnPinClear').addEventListener('click', () => setRemotePin(''));
+
+  if (fc.isDesktop) {
+    fc.on('remote:cmd', remoteCommand);
+    if (R.cfg.enabled) remoteStart();
+    // Timer rather than animation frame, so the remote stays live when the window is minimised
+    setInterval(() => pushRemote(false), 250);
+    // Keep the connected-device count fresh while the window is open
+    setInterval(async () => {
+      if (!$('remoteModal').hidden && R.info && R.info.running) {
+        R.info = await fc.remoteInfo();
+        renderRemote();
+      }
+    }, 2000);
+  }
 
   // ───────────────────────── Animation loop ─────────────────────────
   function tick() {

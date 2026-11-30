@@ -33,10 +33,17 @@ contextBridge.exposeInMainWorld('fc', {
   ytUpdate: () => ipcRenderer.invoke('yt:update'),
   ytOpenFolder: () => ipcRenderer.invoke('yt:open-folder'),
 
+  // Remote control
+  remoteStart: (port, pin) => ipcRenderer.invoke('remote:start', { port, pin }),
+  remoteStop: () => ipcRenderer.invoke('remote:stop'),
+  remoteInfo: () => ipcRenderer.invoke('remote:info'),
+  remoteSetPin: (pin) => ipcRenderer.invoke('remote:set-pin', pin),
+  remoteState: (state) => ipcRenderer.send('remote:state', state),
+
   // Events from the main process
   on: (channel, fn) => {
     const allowed = [
-      'yt:progress', 'show:open-path', 'app:request-close',
+      'yt:progress', 'show:open-path', 'app:request-close', 'remote:cmd',
       'menu:new', 'menu:open', 'menu:save', 'menu:saveas', 'menu:import', 'menu:youtube',
     ];
     if (!allowed.includes(channel)) return;

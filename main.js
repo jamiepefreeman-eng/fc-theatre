@@ -6,6 +6,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { spawn } = require('child_process');
+const { RemoteServer } = require('./remote-server');
 
 const isMac = process.platform === 'darwin';
 const isWin = process.platform === 'win32';
@@ -395,3 +396,28 @@ ipcMain.handle('yt:update', async () => {
 });
 
 ipcMain.handle('yt:open-folder', () => shell.openPath(ytDownloadDir()));
+
+// ───────────────────────── Remote control (phone / tablet) ─────────────────────────
+const remote = new RemoteServer({
+  root: path.join(__dirname, 'src'),
+  logoPath: path.join(__dirname, 'assets', 'FC_Emblem.png'),
+  onCommand: (cmd) => {
+    if (win && !win.isDestroyed()) win.webContents.send('remote:cmd', cmd);
+  },
+});
+
+ipcMain.handle('remote:start', async (_e, { port, pin }) => remote.start(port, pin));
+ipcMain.handle('remote:stop', async () => {
+  await remote.stop();
+  return remote.info();
+});
+ipcMain.handle('remote:info', () => remote.info());
+ipcMain.handle('remote:set-pin', (_e, pin) => {
+  remote.setPin(pin);
+  return remote.info();
+});
+ipcMain.on('remote:state', (_e, state) => remote.pushState(state));
+
+app.on('will-quit', () => {
+  remote.stop();
+});

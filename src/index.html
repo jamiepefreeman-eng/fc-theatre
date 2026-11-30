@@ -40,6 +40,7 @@
           </div>
         </div>
 
+        <button class="btn remote-btn" id="btnRemote" title="Control FC Theatre from a phone or tablet"><span class="rdot" id="remoteDot"></span>Remote</button>
         <div class="clock mono" id="clock">00:00:00</div>
         <button class="btn icon" id="btnSettings" title="Settings">⚙</button>
       </div>
@@ -381,9 +382,46 @@
     </div>
   </div>
 
+  <!-- ───────── Remote modal ───────── -->
+  <div class="modal" id="remoteModal" hidden>
+    <div class="modal-card remote-card">
+      <div class="modal-head">
+        <h3>📱 Remote control</h3>
+        <button class="btn icon ghost" data-close>✕</button>
+      </div>
+      <p class="dim">Control the show from any phone, tablet or laptop on the <b>same Wi-Fi network</b>. Scan the code or type in the address. No app needed.</p>
+      <div class="row">
+        <label class="switch">
+          <input type="checkbox" id="remoteOn" />
+          <span class="switch-track"></span>
+          <span class="switch-label">REMOTE ON</span>
+        </label>
+        <span class="grow"></span>
+        <span class="dim" id="remoteClients"></span>
+      </div>
+      <div class="remote-body" id="remoteBody" hidden>
+        <div class="qr-box" id="qrBox"></div>
+        <div class="remote-info">
+          <div class="dim small-cap">ADDRESS</div>
+          <div class="remote-url mono" id="remoteUrl"></div>
+          <select id="remoteUrlPick" class="small-select" hidden></select>
+          <div class="dim small-cap" style="margin-top:14px">PIN (optional)</div>
+          <div class="row" style="margin:4px 0 0">
+            <input id="remotePin" class="num pin-in" maxlength="8" inputmode="numeric" placeholder="none" />
+            <button class="btn ghost small" id="btnPinRandom">New PIN</button>
+            <button class="btn ghost small" id="btnPinClear">No PIN</button>
+          </div>
+          <p class="hint">With a PIN, only people who know it can control the show. The QR code includes the PIN, so scanning it signs in automatically.</p>
+        </div>
+      </div>
+      <p class="hint" id="remoteHelp">The first time you turn this on, your computer may ask whether to allow incoming connections. Choose <b>Allow</b>.</p>
+    </div>
+  </div>
+
   <div class="toast" id="toast" hidden></div>
   <input type="file" id="filePicker" accept="audio/*,.m4a,.webm,.opus" multiple hidden />
 
+  <script src="qr.js"></script>
   <script src="engine.js"></script>
   <script src="app.js"></script>
 </body>

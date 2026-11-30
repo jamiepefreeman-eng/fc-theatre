@@ -1,7 +1,7 @@
 {
   "name": "fc-theatre",
   "productName": "FC Theatre",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Live theatre sound cue playback by Freeman Creative",
   "author": "Freeman Creative",
   "license": "UNLICENSED",
@@ -23,6 +23,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "remote-server.js",
       "src/**/*",
       "assets/**/*"
     ],
