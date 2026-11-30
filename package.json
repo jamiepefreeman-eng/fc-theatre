@@ -1,7 +1,7 @@
 {
   "name": "fc-theatre",
   "productName": "FC Theatre",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Live theatre sound cue playback by Freeman Creative",
   "author": "Freeman Creative",
   "license": "UNLICENSED",
@@ -75,7 +75,7 @@
       "artifactName": "FC-Theatre-${version}-setup.${ext}"
     },
     "dmg": {
-      "title": "FC Theatre",
+      "title": "FC Theatre ${version}",
       "artifactName": "FC-Theatre-${version}-mac.${ext}"
     }
   }

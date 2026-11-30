@@ -1645,7 +1645,11 @@
       }
       fc.confirmClose();
     });
-    fc.info().then((i) => ($('appVersion').textContent = 'v' + i.version));
+    fc.info().then((i) => {
+      $('appVersion').textContent = 'v' + i.version;
+      $('brandVer').textContent = 'v' + i.version;
+      document.title = `FC Theatre ${i.version}`;
+    });
   }
 
   // ───────────────────────── Keyboard ─────────────────────────

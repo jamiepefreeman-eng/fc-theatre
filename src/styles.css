@@ -408,3 +408,5 @@ body.resizing.row { cursor: row-resize !important; }
 .band-type { font-size: 9px; font-weight: 800; letter-spacing: .08em; padding: 2px 6px; border-radius: 4px; border: 1px solid var(--line2); background: var(--panel2); color: var(--dim); cursor: pointer; }
 .band-type.peq { color: var(--orange); border-color: var(--orange-lo); background: #2a2018; }
 .band input.q-off { opacity: .35; }
+
+.brand-ver { color: var(--dim2); letter-spacing: .08em; font-weight: 500; }
