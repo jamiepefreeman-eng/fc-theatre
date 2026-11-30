@@ -40,10 +40,18 @@ contextBridge.exposeInMainWorld('fc', {
   remoteSetPin: (pin) => ipcRenderer.invoke('remote:set-pin', pin),
   remoteState: (state) => ipcRenderer.send('remote:state', state),
 
+  // Sound console
+  consoleConnect: (board, ip) => ipcRenderer.invoke('console:connect', { board, ip }),
+  consoleDisconnect: () => ipcRenderer.invoke('console:disconnect'),
+  consoleStatus: () => ipcRenderer.invoke('console:status'),
+  consoleDiscover: () => ipcRenderer.invoke('console:discover'),
+  consoleQuery: (channels) => ipcRenderer.invoke('console:query', channels),
+  consoleApply: (states) => ipcRenderer.invoke('console:apply', states),
+
   // Events from the main process
   on: (channel, fn) => {
     const allowed = [
-      'yt:progress', 'show:open-path', 'app:request-close', 'remote:cmd', 'menu:reset-layout',
+      'yt:progress', 'show:open-path', 'app:request-close', 'remote:cmd', 'menu:reset-layout', 'console:event',
       'menu:new', 'menu:open', 'menu:save', 'menu:saveas', 'menu:import', 'menu:youtube',
     ];
     if (!allowed.includes(channel)) return;

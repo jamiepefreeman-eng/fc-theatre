@@ -40,6 +40,7 @@
           </div>
         </div>
 
+        <button class="btn remote-btn" id="btnConsole" title="Sound console (X32 / M32 / X Air) and mic scenes"><span class="rdot" id="consoleDot"></span>Console</button>
         <button class="btn remote-btn" id="btnMidi" title="MIDI controller setup"><span class="rdot" id="midiDot"></span>MIDI</button>
         <button class="btn remote-btn" id="btnRemote" title="Control FC Theatre from a phone or tablet"><span class="rdot" id="remoteDot"></span>Remote</button>
         <div class="clock mono" id="clock">00:00:00</div>
@@ -77,6 +78,7 @@
           <button class="btn yt" id="btnAddYT">▶ YouTube</button>
           <button class="btn" id="btnAddFade" title="Add a fade cue for the selected cue">◢ Fade cue</button>
           <button class="btn" id="btnAddStop" title="Add a stop cue for the selected cue">■ Stop cue</button>
+          <button class="btn" id="btnAddMics" title="Add a cue that only changes the mic scene">🎤 Mic cue</button>
           <span class="sep"></span>
           <button class="btn ghost" id="btnDup" title="Duplicate (Ctrl/⌘+D)">Duplicate</button>
           <button class="btn ghost" id="btnDel" title="Delete (Delete/Backspace)">Delete</button>
@@ -121,6 +123,13 @@
 
       <!-- Active cues -->
       <aside class="right">
+        <div class="mics-panel" id="micsPanel" hidden>
+          <div class="panel-title">MICS <span class="mic-scene-name" id="micSceneName">—</span>
+            <span class="grow"></span>
+            <button class="row-btn" id="btnMicsAllOff" title="Mute every actor mic">All off</button>
+          </div>
+          <div class="mic-chips" id="micChips"></div>
+        </div>
         <div class="panel-title">NOW PLAYING <span id="activeCount" class="pill">0</span></div>
         <div class="active-list" id="activeList">
           <div class="active-empty">Silence.</div>
@@ -222,11 +231,13 @@
                   <span class="mono" id="eqHpfFV"></span>
                 </div>
                 <div class="band">
-                  <div class="band-h">Low</div>
+                  <div class="band-h">Low <button class="band-type" id="eqLowT" title="Switch between shelf and parametric (PEQ)">SHELF</button></div>
                   <input type="range" id="eqLowG" min="-18" max="18" step="0.5" class="fader-h" />
                   <span class="mono" id="eqLowGV"></span>
                   <input type="range" id="eqLowF" min="0" max="1" step="0.001" class="fader-h thin" />
                   <span class="mono dim" id="eqLowFV"></span>
+                  <input type="range" id="eqLowQ" min="0.3" max="8" step="0.1" class="fader-h thin" />
+                  <span class="mono dim" id="eqLowQV"></span>
                 </div>
                 <div class="band">
                   <div class="band-h">Mid</div>
@@ -238,11 +249,13 @@
                   <span class="mono dim" id="eqMidQV"></span>
                 </div>
                 <div class="band">
-                  <div class="band-h">High</div>
+                  <div class="band-h">High <button class="band-type" id="eqHighT" title="Switch between shelf and parametric (PEQ)">SHELF</button></div>
                   <input type="range" id="eqHighG" min="-18" max="18" step="0.5" class="fader-h" />
                   <span class="mono" id="eqHighGV"></span>
                   <input type="range" id="eqHighF" min="0" max="1" step="0.001" class="fader-h thin" />
                   <span class="mono dim" id="eqHighFV"></span>
+                  <input type="range" id="eqHighQ" min="0.3" max="8" step="0.1" class="fader-h thin" />
+                  <span class="mono dim" id="eqHighQV"></span>
                 </div>
                 <div class="band">
                   <div class="band-h"><label class="chk"><input type="checkbox" id="eqLpfOn" /> High cut</label></div>
@@ -272,6 +285,10 @@
                 <button class="btn ghost small" id="btnClearKey">Clear</button>
               </div>
               <div class="row">
+                <label>Mic scene</label>
+                <select class="mic-scene-sel" id="inMicScene"></select>
+              </div>
+              <div class="row">
                 <label>MIDI</label>
                 <input class="hotkey midi-in" id="inMidi" readonly placeholder="Click Learn, then press a pad" />
                 <button class="btn ghost small" data-midi-learn="cue">Learn</button>
@@ -290,7 +307,7 @@
 
             <!-- Fade/Stop cue options (shown for those types) -->
             <div class="tab-pane" data-pane="fade">
-              <div class="row">
+              <div class="row target-row">
                 <label>Target</label>
                 <select id="inTarget"></select>
               </div>
@@ -299,12 +316,16 @@
                 <input type="range" id="inFadeTo" min="-60" max="12" step="0.5" class="fader-h" />
                 <span class="mono val" id="inFadeToVal"></span>
               </div>
-              <div class="row">
+              <div class="row target-row">
                 <label>Over</label>
                 <input type="number" id="inFadeTime" min="0" step="0.1" class="num" /> <span class="dim">seconds</span>
               </div>
               <div class="row fade-only">
                 <label class="chk"><input type="checkbox" id="inStopAfter" /> Stop the target when the fade finishes</label>
+              </div>
+              <div class="row">
+                <label>Mic scene</label>
+                <select class="mic-scene-sel" id="inMicScene2"></select>
               </div>
               <div class="row">
                 <label>MIDI</label>
@@ -321,7 +342,7 @@
                 <select id="inFollow2">
                   <option value="none">Wait for next GO</option>
                   <option value="continue">Auto-continue</option>
-                  <option value="follow">Auto-follow (after fade)</option>
+                  <option value="follow">Auto-follow (after fade / straight away)</option>
                 </select>
               </div>
             </div>
@@ -404,6 +425,52 @@
         <img src="../assets/FC_Full_Logo_White.png" alt="Freeman Creative" data-fallback="../assets/fc-emblem.svg" />
         <div><b>FC Theatre</b> <span id="appVersion"></span><br /><span class="dim">Freeman Creative · Brandon MB · Finding Wonder · Revealing Jesus</span></div>
       </div>
+    </div>
+  </div>
+
+  <!-- ───────── Console modal ───────── -->
+  <div class="modal" id="consoleModal" hidden>
+    <div class="modal-card console-card">
+      <div class="modal-head">
+        <h3>🎚 Sound console &amp; mic scenes</h3>
+        <button class="btn icon ghost" data-close>✕</button>
+      </div>
+
+      <div class="con-sec">
+        <div class="dim small-cap">1 · CONNECT</div>
+        <div class="row con-row">
+          <select id="conBoard">
+            <option value="x32">Behringer X32 / Midas M32</option>
+            <option value="xair">Behringer X Air (XR12 / XR16 / XR18 / MR18)</option>
+          </select>
+          <input id="conIp" class="con-ip mono" placeholder="Console IP, e.g. 192.168.1.50" spellcheck="false" />
+          <button class="btn ghost" id="btnConFind">Find</button>
+          <button class="btn primary" id="btnConConnect">Connect</button>
+          <span class="con-status" id="conStatus">Not connected</span>
+        </div>
+        <div class="con-found" id="conFound"></div>
+      </div>
+
+      <div class="con-sec">
+        <div class="dim small-cap">2 · ACTOR MICS <span class="dim" style="letter-spacing:0;font-weight:400">— the channels FC Theatre is allowed to mute and unmute. Band and playback channels stay untouched.</span></div>
+        <div class="row con-row">
+          <input id="conAddCh" class="mono" placeholder="Channels, e.g. 1-12" style="width:170px" />
+          <button class="btn" id="btnConAddCh">Add mics</button>
+          <button class="btn ghost" id="btnConNames" title="Copy the channel names from the console">Get names from console</button>
+          <span class="grow"></span>
+          <label class="chk" title="Also put each mic on the DCA you choose for each scene"><input type="checkbox" id="conUseDca" /> Assign mics to DCAs per scene</label>
+        </div>
+      </div>
+
+      <div class="con-sec grow-sec">
+        <div class="row con-row" style="margin-bottom:6px">
+          <div class="dim small-cap">3 · MIC SCENES <span class="dim" style="letter-spacing:0;font-weight:400">— click a box to turn that mic on for the scene. ▶ sends it to the console now.</span></div>
+          <span class="grow"></span>
+          <button class="btn" id="btnConAddScene">＋ Scene</button>
+        </div>
+        <div class="scene-grid-wrap" id="sceneGridWrap"></div>
+      </div>
+      <p class="hint">Link a scene to any cue in its <b>Trigger</b> tab, or add a <b>🎤 Mic cue</b>. When that cue fires, only the scene’s mics are unmuted. Every other actor mic is muted.</p>
     </div>
   </div>
 

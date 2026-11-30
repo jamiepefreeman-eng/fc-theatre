@@ -7,6 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const { spawn } = require('child_process');
 const { RemoteServer } = require('./remote-server');
+const { ConsoleLink } = require('./console');
 
 const isMac = process.platform === 'darwin';
 const isWin = process.platform === 'win32';
@@ -425,6 +426,23 @@ ipcMain.handle('remote:set-pin', (_e, pin) => {
 });
 ipcMain.on('remote:state', (_e, state) => remote.pushState(state));
 
+// ───────────────────────── Sound console (X32 / M32 / X Air) ─────────────────────────
+const desk = new ConsoleLink({
+  onEvent: (ev) => {
+    if (win && !win.isDestroyed()) win.webContents.send('console:event', ev);
+  },
+});
+ipcMain.handle('console:connect', (_e, { board, ip }) => desk.connect(board, ip));
+ipcMain.handle('console:disconnect', () => {
+  desk.disconnect();
+  return desk.status();
+});
+ipcMain.handle('console:status', () => desk.status());
+ipcMain.handle('console:discover', () => desk.discover());
+ipcMain.handle('console:query', (_e, channels) => desk.queryChannels(channels || []));
+ipcMain.handle('console:apply', (_e, states) => desk.apply(states || []));
+
 app.on('will-quit', () => {
   remote.stop();
+  desk.close();
 });

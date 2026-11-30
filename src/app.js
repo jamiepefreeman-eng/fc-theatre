@@ -78,6 +78,7 @@
       version: 1,
       name: 'Untitled Show',
       settings: { masterDb: 0, outputDeviceId: '', panicFade: 2, defFadeIn: 0, defFadeOut: 0, autoAdvance: true },
+      console: { board: 'x32', ip: '', useDca: false, mics: [], scenes: [] },
       cues: [],
     };
   }
@@ -171,6 +172,7 @@
   function cueLabel(c) {
     if (!c) return '';
     if (c.type === 'audio') return c.name || c.fileName || 'Untitled';
+    if (c.type === 'mics') return c.name || `Mics: ${micSceneName(c.micScene) || '(choose a scene)'}`;
     const t = cueById(c.target);
     const tn = t ? `${t.name} (${t.number})` : '(choose a target)';
     if (c.name) return c.name;
@@ -179,6 +181,7 @@
   }
 
   function cueLength(c) {
+    if (c.type === 'mics') return null;
     if (c.type !== 'audio') return c.fadeTime || 0;
     const dur = c.duration || 0;
     if (!dur) return null;
@@ -334,6 +337,7 @@
     if (!c) return;
     await engine.resume();
     const go = () => {
+      if (!preview && c.micScene) applyMicScene(c.micScene);
       const inst = doFire(c, { preview, from });
       if (!chain || preview) return;
       const next = cues()[cueIndex(c.id) + 1];
@@ -344,7 +348,7 @@
         if (c.type === 'audio') {
           if (inst) inst.followNext = next.id;
         } else {
-          trackTimer(() => fireCue(next), (c.fadeTime || 0) * 1000);
+          trackTimer(() => fireCue(next), (c.type === 'mics' ? 0 : c.fadeTime || 0) * 1000);
         }
       }
     };
@@ -370,6 +374,10 @@
         engine.stopCue(c.id, 0.04);
       }
       return engine.play(c, key, { from, preview });
+    }
+    if (c.type === 'mics') {
+      if (!c.micScene) toast(`Cue ${c.number}: choose a mic scene for it`, true);
+      return null;
     }
     const target = cueById(c.target);
     if (!target) {
@@ -441,7 +449,7 @@
     const sub =
       c.type === 'audio'
         ? esc(c.notes || c.fileName || '')
-        : esc(c.type === 'fade' ? `to ${fmtDb(c.fadeTo)}${c.stopAfter ? ' · then stop' : ''}` : 'stop');
+        : esc(c.type === 'fade' ? `to ${fmtDb(c.fadeTo)}${c.stopAfter ? ' · then stop' : ''}` : c.type === 'mics' ? 'mic scene' : 'stop');
     const fades = c.type === 'audio' ? `${(c.fadeIn || 0).toFixed(1)} / ${(c.fadeOut || 0).toFixed(1)}${c.loop ? ' ⟲' : ''}` : '';
     const follow = c.follow === 'continue' ? '<span class="follow-tag" title="Auto-continue">⇉</span>' : c.follow === 'follow' ? '<span class="follow-tag" title="Auto-follow">↧</span>' : '';
     const pw = c.preWait > 0 ? `<span class="dim" title="Pre-wait"> +${c.preWait}s</span>` : '';
@@ -453,7 +461,7 @@
         <div class="cue-texts"><span class="cue-name">${esc(cueLabel(c))}</span><span class="cue-sub">${sub}</span></div>
       </div><div class="row-progress"></div></td>
       <td class="c-type">${typeTag}</td>
-      <td class="c-key">${c.hotkey ? `<span class="key-tag">${esc(keyLabel(c.hotkey))}</span>` : ''}${c.midi ? `<span class="midi-tag" title="MIDI: ${esc(midiLabel(c.midi))}">♪</span>` : ''}</td>
+      <td class="c-key">${c.hotkey ? `<span class="key-tag">${esc(keyLabel(c.hotkey))}</span>` : ''}${c.midi ? `<span class="midi-tag" title="MIDI: ${esc(midiLabel(c.midi))}">♪</span>` : ''}${c.micScene && c.type !== 'mics' ? `<span class="mic-tag" title="Mic scene: ${esc(micSceneName(c.micScene))}">🎤</span>` : ''}</td>
       <td class="c-fades"><span class="fades">${fades}</span></td>
       <td class="c-dur"><span class="dur">${len == null ? '—' : fmtTime(len, 1)}</span>${pw}</td>
       <td class="c-follow">${follow}</td>
@@ -496,7 +504,8 @@
     if (!c && cues().length && S.standbyId === undefined) c = cues()[0];
     $('standbyNum').textContent = c ? c.number : '—';
     $('standbyName').textContent = c ? cueLabel(c) : cues().length ? 'End of show' : 'No cues yet — import audio to get started';
-    $('standbyNotes').textContent = c ? c.notes || '' : '';
+    const ms = c && c.micScene ? micSceneName(c.micScene) : '';
+    $('standbyNotes').innerHTML = c ? esc(c.notes || '') + (ms ? `${c.notes ? ' · ' : ''}<span class="standby-mics">🎤 ${esc(ms)}</span>` : '') : '';
     $('btnGo').disabled = !c;
   }
 
@@ -709,6 +718,7 @@
     } else {
       document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === 'fade'));
       document.querySelectorAll('.fade-only').forEach((el) => (el.hidden = c.type !== 'fade'));
+      document.querySelectorAll('.target-row').forEach((el) => (el.hidden = c.type === 'mics'));
       $('inTarget').innerHTML =
         '<option value="">— choose a cue —</option>' +
         cues()
@@ -730,6 +740,7 @@
     setV('inNumber', c.number);
     setV('inName', c.type === 'audio' ? c.name : c.name || '');
     $('inName').placeholder = cueLabel(c);
+    fillMicSceneSelects(c);
     $('inMidi').value = c.midi ? midiLabel(c.midi) : '';
     $('inMidi2').value = c.midi ? midiLabel(c.midi) : '';
     $('inspColorDot').style.background = c.color || '#444';
@@ -833,7 +844,7 @@
   });
 
   // Double-click a slider to reset
-  const resets = { inVol: 0, inPan: 0, masterVol: 0, inFadeTo: MIN_DB, eqLowG: 0, eqMidG: 0, eqHighG: 0, eqMidQ: 1 };
+  const resets = { inVol: 0, inPan: 0, masterVol: 0, inFadeTo: MIN_DB, eqLowG: 0, eqMidG: 0, eqHighG: 0, eqMidQ: 1, eqLowQ: 0.7, eqHighQ: 0.7 };
   Object.entries(resets).forEach(([id, v]) => {
     $(id).addEventListener('dblclick', () => {
       $(id).value = v;
@@ -890,6 +901,10 @@
 
   function syncEq(c) {
     const e = c.eq || (c.eq = defaultEq());
+    for (const band of ['low', 'high']) {
+      if (e[band].q == null) e[band].q = 0.7;
+      if (!e[band].type) e[band].type = 'shelf';
+    }
     $('eqOn').checked = e.on !== false;
     $('inspector').classList.toggle('disabled-eq', e.on === false);
     $('eqHpfOn').checked = e.hpf.on;
@@ -912,6 +927,19 @@
     setG('eqHighG', e.high.gain);
     $('eqMidQ').value = e.mid.q;
     $('eqMidQV').textContent = `Q ${Number(e.mid.q).toFixed(1)}`;
+    for (const [band, id] of [
+      ['low', 'eqLow'],
+      ['high', 'eqHigh'],
+    ]) {
+      const b = e[band];
+      const peq = b.type === 'peq';
+      $(id + 'T').textContent = peq ? 'PEQ' : 'SHELF';
+      $(id + 'T').classList.toggle('peq', peq);
+      $(id + 'Q').value = b.q ?? 0.7;
+      $(id + 'QV').textContent = `Q ${Number(b.q ?? 0.7).toFixed(1)}`;
+      $(id + 'Q').classList.toggle('q-off', !peq);
+      $(id + 'Q').title = peq ? 'Q (width of the band)' : 'Q works in PEQ mode — click SHELF to switch';
+    }
     drawEq();
   }
 
@@ -946,6 +974,10 @@
   eqBind('eqMidG', 'input', (e, el) => (e.mid.gain = +el.value));
   eqBind('eqHighG', 'input', (e, el) => (e.high.gain = +el.value));
   eqBind('eqMidQ', 'input', (e, el) => (e.mid.q = +el.value));
+  eqBind('eqLowQ', 'input', (e, el) => (e.low.q = +el.value));
+  eqBind('eqHighQ', 'input', (e, el) => (e.high.q = +el.value));
+  eqBind('eqLowT', 'click', (e) => (e.low.type = e.low.type === 'peq' ? 'shelf' : 'peq'));
+  eqBind('eqHighT', 'click', (e) => (e.high.type = e.high.type === 'peq' ? 'shelf' : 'peq'));
 
   $('btnEqFlat').addEventListener('click', () => {
     const c = sel();
@@ -1235,6 +1267,20 @@
     renderAll();
   }
 
+  function addMicCue() {
+    pushUndo(true);
+    const c = newControlCue('mics', null);
+    c.micScene = S.show.console.scenes[0]?.id || '';
+    const at = S.selectedId ? cueIndex(S.selectedId) + 1 : cues().length;
+    c.number = numberAt(at);
+    cues().splice(at, 0, c);
+    S.selectedId = c.id;
+    if (!S.standbyId) S.standbyId = c.id;
+    markDirty();
+    renderAll();
+    if (!S.show.console.scenes.length) toast('Set up mic scenes in Console first');
+  }
+
   function duplicate() {
     const c = sel();
     if (!c) return;
@@ -1292,7 +1338,7 @@
     if (!data || !Array.isArray(data.cues)) throw new Error('Not an FC Theatre show file');
     stopAll();
     const def = newShow();
-    S.show = { ...def, ...data, settings: { ...def.settings, ...(data.settings || {}) } };
+    S.show = { ...def, ...data, settings: { ...def.settings, ...(data.settings || {}) }, console: { ...def.console, ...(data.console || {}) } };
     S.show.cues.forEach((c) => {
       if (c.type === 'audio' && !c.eq) c.eq = defaultEq();
     });
@@ -1305,6 +1351,7 @@
     dirty ? markDirty() : markClean();
     renderAll();
     cues().forEach(loadCueAudio);
+    if (typeof consoleAutoConnect === 'function') consoleAutoConnect();
   }
 
   async function openShow() {
@@ -1563,6 +1610,7 @@
   $('btnAddYT').addEventListener('click', () => openYt());
   $('btnAddFade').addEventListener('click', () => addControlCue('fade'));
   $('btnAddStop').addEventListener('click', () => addControlCue('stop'));
+  $('btnAddMics').addEventListener('click', addMicCue);
   $('btnDup').addEventListener('click', duplicate);
   $('btnDel').addEventListener('click', del);
   $('btnRenumber').addEventListener('click', renumber);
@@ -1908,6 +1956,363 @@
     }, 2000);
   }
 
+
+
+  // ───────────────────────── Sound console & mic scenes ─────────────────────────
+  const D = { status: { connected: false }, live: {}, current: null, found: [] };
+  const con = () => S.show.console;
+  const micSceneName = (id) => con().scenes.find((x) => x.id === id)?.name || '';
+  const micName = (m) => m.name || `Ch ${m.ch}`;
+
+  function parseChannels(str, max = 32) {
+    const out = new Set();
+    for (const part of String(str).split(/[,\s]+/)) {
+      const r = part.match(/^(\d+)(?:-(\d+))?$/);
+      if (!r) continue;
+      const a = Number(r[1]),
+        b = Number(r[2] || r[1]);
+      for (let i = Math.min(a, b); i <= Math.max(a, b); i++) if (i >= 1 && i <= max) out.add(i);
+    }
+    return [...out];
+  }
+  const maxCh = () => (con().board === 'xair' ? 16 : 32);
+
+  function micStates(scene) {
+    const c = con();
+    return c.mics.map((m) => {
+      const v = scene ? scene.on[m.ch] : undefined;
+      const on = v != null;
+      return { ch: m.ch, on, dca: c.useDca ? (on && v > 0 ? 1 << (v - 1) : 0) : null };
+    });
+  }
+
+  async function sendMicStates(states, label) {
+    if (!fc.isDesktop) return;
+    if (!states.length) return;
+    const ok = await fc.consoleApply(states);
+    states.forEach((st) => (D.live[st.ch] = st.on));
+    renderMicsPanel();
+    if (!ok) toast(`Console not connected — “${label}” wasn’t sent`, true, 4000);
+  }
+
+  function applyMicScene(id) {
+    const scene = con().scenes.find((x) => x.id === id);
+    if (!scene) return;
+    D.current = id;
+    sendMicStates(micStates(scene), scene.name);
+  }
+
+  function fillMicSceneSelects(c) {
+    const opts =
+      `<option value="">${c.type === 'mics' ? '— choose a scene —' : 'No change'}</option>` +
+      con()
+        .scenes.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`)
+        .join('');
+    ['inMicScene', 'inMicScene2'].forEach((id) => {
+      const el = $(id);
+      el.innerHTML = opts;
+      el.value = c.micScene || '';
+    });
+  }
+  ['inMicScene', 'inMicScene2'].forEach((id) =>
+    $(id).addEventListener('change', (e) => {
+      const c = sel();
+      if (!c) return;
+      pushUndo(true);
+      c.micScene = e.target.value;
+      edited(c, { live: false });
+      updateStandby();
+    })
+  );
+
+  function renderMicsPanel() {
+    const c = con();
+    $('micsPanel').hidden = !c.mics.length;
+    $('micSceneName').textContent = D.current ? micSceneName(D.current) : '—';
+    $('micChips').innerHTML = c.mics
+      .map((m) => `<span class="mic-chip ${D.live[m.ch] ? 'on' : ''}" data-ch="${m.ch}" title="Click to turn ${esc(micName(m))} ${D.live[m.ch] ? 'off' : 'on'}"><span class="n">${m.ch}</span>${esc(micName(m))}</span>`)
+      .join('');
+    const btn = $('btnConsole');
+    btn.classList.toggle('on', !!D.status.connected);
+    btn.classList.toggle('warn', !D.status.connected && !!c.ip);
+    btn.title = D.status.connected ? `Console connected: ${D.status.info?.model || ''} ${D.status.info?.name || ''} (${D.status.ip})` : c.ip ? `Console not responding at ${c.ip}` : 'Sound console and mic scenes';
+  }
+  $('micChips').addEventListener('click', (e) => {
+    const chip = e.target.closest('.mic-chip');
+    if (!chip) return;
+    const ch = Number(chip.dataset.ch);
+    D.current = null;
+    sendMicStates([{ ch, on: !D.live[ch], dca: null }], `Ch ${ch}`);
+  });
+  $('btnMicsAllOff').addEventListener('click', () => {
+    D.current = null;
+    sendMicStates(micStates(null), 'All mics off');
+  });
+
+  function renderConsoleModal() {
+    const c = con();
+    $('conBoard').value = c.board;
+    if (document.activeElement !== $('conIp')) $('conIp').value = c.ip || '';
+    $('conUseDca').checked = !!c.useDca;
+    const st = $('conStatus');
+    if (D.status.connected) {
+      st.textContent = `● Connected — ${[D.status.info?.model, D.status.info?.name].filter(Boolean).join(' · ')}`;
+      st.className = 'con-status ok';
+      $('btnConConnect').textContent = 'Disconnect';
+      $('btnConConnect').classList.remove('primary');
+    } else {
+      st.textContent = D.status.ip ? `Looking for the console at ${D.status.ip}…` : 'Not connected';
+      st.className = 'con-status' + (D.status.ip ? ' bad' : '');
+      $('btnConConnect').textContent = D.status.ip ? 'Disconnect' : 'Connect';
+      $('btnConConnect').classList.toggle('primary', !D.status.ip);
+    }
+    $('conFound').innerHTML = D.found
+      .map((f, i) => `<button class="btn ghost" data-found="${i}">${esc(f.model || '')} “${esc(f.name || '')}” · ${esc(f.ip)}</button>`)
+      .join('');
+    renderSceneGrid();
+  }
+
+  function renderSceneGrid() {
+    const c = con();
+    const wrap = $('sceneGridWrap');
+    if (!c.mics.length) {
+      wrap.innerHTML = '<div class="scene-empty">Add your actor mic channels above (for example <b>1-12</b>), then add scenes.</div>';
+      return;
+    }
+    const dcaMax = c.board === 'xair' ? 4 : 8;
+    const head = `<tr><th class="sc-name-h">SCENE</th>${c.mics
+      .map(
+        (m) => `<th class="mic-h" title="Channel ${m.ch}"><span class="mic-ch">${m.ch}</span><input data-mic-name="${m.ch}" value="${esc(m.name || '')}" placeholder="Ch ${m.ch}" /><button class="mic-x" data-mic-del="${m.ch}" title="Remove this mic">✕</button></th>`
+      )
+      .join('')}</tr>`;
+    const rows = c.scenes
+      .map((sc, i) => {
+        const cells = c.mics
+          .map((m) => {
+            const v = sc.on[m.ch];
+            const on = v != null;
+            const selHtml =
+              on && c.useDca
+                ? `<select data-dca="${sc.id}:${m.ch}" title="DCA for this mic in this scene"><option value="0">—</option>${Array.from({ length: dcaMax }, (_, k) => `<option value="${k + 1}" ${v === k + 1 ? 'selected' : ''}>${k + 1}</option>`).join('')}</select>`
+                : '';
+            return `<td class="cell ${on ? 'on' : ''} ${selHtml ? 'has-sel' : ''}" data-cell="${sc.id}:${m.ch}">${selHtml}</td>`;
+          })
+          .join('');
+        return `<tr><td class="sc-name ${D.current === sc.id ? 'current' : ''}">
+          <button class="row-btn" data-sc-fire="${sc.id}" title="Send this scene to the console now">▶</button>
+          <input data-sc-name="${sc.id}" value="${esc(sc.name)}" />
+          <button class="row-btn" data-sc-up="${i}" title="Move up">↑</button>
+          <button class="row-btn" data-sc-dup="${sc.id}" title="Duplicate">⧉</button>
+          <button class="row-btn" data-sc-del="${sc.id}" title="Delete scene">✕</button></td>${cells}</tr>`;
+      })
+      .join('');
+    wrap.innerHTML = `<table class="scene-grid"><thead>${head}</thead><tbody>${rows || ''}</tbody></table>${c.scenes.length ? '' : '<div class="scene-empty">No scenes yet — click <b>＋ Scene</b>.</div>'}`;
+  }
+
+  function conChanged() {
+    markDirty();
+    renderMicsPanel();
+    const c = sel();
+    if (c) fillMicSceneSelects(c);
+    renderList();
+    updateStandby();
+  }
+
+  $('btnConsole').addEventListener('click', async () => {
+    if (fc.isDesktop) D.status = await fc.consoleStatus();
+    renderConsoleModal();
+    openModal('consoleModal');
+  });
+  $('conBoard').addEventListener('change', (e) => {
+    con().board = e.target.value;
+    conChanged();
+    renderConsoleModal();
+  });
+  $('conIp').addEventListener('change', (e) => {
+    con().ip = e.target.value.trim();
+    markDirty();
+  });
+  $('conUseDca').addEventListener('change', (e) => {
+    con().useDca = e.target.checked;
+    conChanged();
+    renderSceneGrid();
+    if (e.target.checked) toast('DCA mode: FC Theatre will set the DCA assignments of your actor mics');
+  });
+
+  async function consoleConnect() {
+    if (!fc.isDesktop) return toast('Console control needs the desktop app');
+    const ip = $('conIp').value.trim();
+    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return toast('Type the console’s IP address (or click Find)', true);
+    con().ip = ip;
+    markDirty();
+    D.status = await fc.consoleConnect(con().board, ip);
+    renderConsoleModal();
+    renderMicsPanel();
+  }
+  $('btnConConnect').addEventListener('click', async () => {
+    if (D.status.ip) {
+      D.status = await fc.consoleDisconnect();
+      renderConsoleModal();
+      renderMicsPanel();
+    } else consoleConnect();
+  });
+  $('btnConFind').addEventListener('click', async () => {
+    if (!fc.isDesktop) return toast('Console control needs the desktop app');
+    $('btnConFind').textContent = 'Searching…';
+    D.found = await fc.consoleDiscover();
+    $('btnConFind').textContent = 'Find';
+    if (!D.found.length) toast('No consoles found. Check the console is on the same network, or type its IP address.', true, 5000);
+    renderConsoleModal();
+  });
+  $('conFound').addEventListener('click', (e) => {
+    const f = D.found[Number(e.target.closest('[data-found]')?.dataset.found)];
+    if (!f) return;
+    con().board = f.type;
+    $('conIp').value = f.ip;
+    consoleConnect();
+  });
+  $('btnConAddCh').addEventListener('click', () => {
+    const chs = parseChannels($('conAddCh').value, maxCh());
+    if (!chs.length) return toast(`Type channel numbers, e.g. 1-12 (1–${maxCh()})`, true);
+    pushUndo(true);
+    const have = new Set(con().mics.map((m) => m.ch));
+    chs.forEach((ch) => !have.has(ch) && con().mics.push({ ch, name: '' }));
+    con().mics.sort((a, b) => a.ch - b.ch);
+    $('conAddCh').value = '';
+    conChanged();
+    renderSceneGrid();
+    if (D.status.connected) fc.consoleQuery(chs);
+  });
+  $('btnConNames').addEventListener('click', () => {
+    if (!D.status.connected) return toast('Connect to the console first', true);
+    if (!con().mics.length) return toast('Add your mic channels first', true);
+    D.pullNames = true;
+    fc.consoleQuery(con().mics.map((m) => m.ch));
+    setTimeout(() => (D.pullNames = false), 2000);
+  });
+  $('btnConAddScene').addEventListener('click', () => {
+    pushUndo(true);
+    const n = con().scenes.length + 1;
+    con().scenes.push({ id: uid(), name: `Scene ${n}`, on: {} });
+    conChanged();
+    renderSceneGrid();
+    const inputs = $('sceneGridWrap').querySelectorAll('[data-sc-name]');
+    inputs[inputs.length - 1]?.select();
+  });
+
+  const gw = $('sceneGridWrap');
+  gw.addEventListener('click', (e) => {
+    const t = e.target;
+    if (t.closest('select')) return;
+    const cell = t.closest('[data-cell]');
+    const d = (k) => t.closest(`[data-${k}]`)?.dataset;
+    const c = con();
+    if (cell) {
+      const [id, ch] = cell.dataset.cell.split(':');
+      const sc = c.scenes.find((x) => x.id === id);
+      pushUndo(true);
+      if (sc.on[ch] != null) delete sc.on[ch];
+      else sc.on[ch] = 0;
+      markDirty();
+      renderSceneGrid();
+      if (D.current === id) applyMicScene(id);
+      return;
+    }
+    if (d('sc-fire')) return applyMicScene(d('sc-fire').scFire), renderSceneGrid();
+    if (d('sc-del')) {
+      const id = d('sc-del').scDel;
+      const used = cues().filter((x) => x.micScene === id).length;
+      if (!confirm(`Delete “${micSceneName(id)}”?${used ? ` ${used} cue(s) use it and will stop changing mics.` : ''}`)) return;
+      pushUndo(true);
+      c.scenes = c.scenes.filter((x) => x.id !== id);
+      cues().forEach((x) => x.micScene === id && (x.micScene = ''));
+      if (D.current === id) D.current = null;
+      conChanged();
+      renderSceneGrid();
+      return;
+    }
+    if (d('sc-dup')) {
+      const src = c.scenes.find((x) => x.id === d('sc-dup').scDup);
+      pushUndo(true);
+      c.scenes.splice(c.scenes.indexOf(src) + 1, 0, { id: uid(), name: src.name + ' copy', on: { ...src.on } });
+      conChanged();
+      renderSceneGrid();
+      return;
+    }
+    if (d('sc-up')) {
+      const i = Number(d('sc-up').scUp);
+      if (i < 1) return;
+      pushUndo(true);
+      [c.scenes[i - 1], c.scenes[i]] = [c.scenes[i], c.scenes[i - 1]];
+      conChanged();
+      renderSceneGrid();
+      return;
+    }
+    if (d('mic-del')) {
+      const ch = Number(d('mic-del').micDel);
+      if (!confirm(`Stop controlling channel ${ch}? It will be removed from every scene.`)) return;
+      pushUndo(true);
+      c.mics = c.mics.filter((m) => m.ch !== ch);
+      c.scenes.forEach((sc) => delete sc.on[ch]);
+      conChanged();
+      renderSceneGrid();
+    }
+  });
+  gw.addEventListener('change', (e) => {
+    const t = e.target;
+    const c = con();
+    if (t.dataset.dca) {
+      const [id, ch] = t.dataset.dca.split(':');
+      pushUndo(true);
+      c.scenes.find((x) => x.id === id).on[ch] = Number(t.value);
+      markDirty();
+      if (D.current === id) applyMicScene(id);
+    } else if (t.dataset.scName) {
+      pushUndo(true);
+      c.scenes.find((x) => x.id === t.dataset.scName).name = t.value;
+      conChanged();
+    } else if (t.dataset.micName) {
+      pushUndo(true);
+      c.mics.find((m) => m.ch === Number(t.dataset.micName)).name = t.value;
+      conChanged();
+    }
+  });
+
+  if (fc.isDesktop) {
+    fc.on('console:event', (ev) => {
+      if (ev.type === 'status') {
+        const wasConnected = D.status.connected;
+        D.status = ev;
+        if (ev.connected && !wasConnected && con().mics.length) fc.consoleQuery(con().mics.map((m) => m.ch));
+        renderMicsPanel();
+        if (!$('consoleModal').hidden) renderConsoleModal();
+        if (wasConnected && !ev.connected) toast('Lost connection to the sound console', true, 5000);
+      } else if (ev.type === 'on') {
+        if (D.live[ev.ch] !== ev.on) {
+          D.live[ev.ch] = ev.on;
+          renderMicsPanel();
+        }
+      } else if (ev.type === 'name') {
+        const m = con().mics.find((x) => x.ch === ev.ch);
+        if (m && ev.name && (D.pullNames || !m.name) && m.name !== ev.name) {
+          m.name = ev.name;
+          markDirty();
+          renderMicsPanel();
+          if (!$('consoleModal').hidden) renderSceneGrid();
+        }
+      }
+    });
+  }
+
+  renderMicsPanel();
+
+  // Reconnect to the show's console when a show loads
+  function consoleAutoConnect() {
+    D.live = {};
+    D.current = null;
+    renderMicsPanel();
+    if (fc.isDesktop && con().ip) fc.consoleConnect(con().board, con().ip).then((st) => ((D.status = st), renderMicsPanel()));
+  }
 
   // ───────────────────────── MIDI control ─────────────────────────
   const MIDI_ACTIONS = [
@@ -2373,5 +2778,5 @@
   requestAnimationFrame(tick);
 
   // Exposed for testing / debugging
-  window.FCT = { S, engine, midiIn, M, L, applyLayout, addAudioCues, fireCue, go, fadeAll, stopAll, pauseAll, loadShowData, saveShow, undo, startDownload };
+  window.FCT = { S, engine, D, applyMicScene, midiIn, M, L, applyLayout, addAudioCues, fireCue, go, fadeAll, stopAll, pauseAll, loadShowData, saveShow, undo, startDownload };
 })();

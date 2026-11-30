@@ -26,6 +26,11 @@ Click **Remote** in the top bar and switch it on, then scan the QR code with a
 phone or tablet on the **same Wi-Fi**. The first time, the computer asks whether
 to allow incoming connections. Choose **Allow**. On Windows, tick **Private networks**.
 
+## Sound console (X32 / M32 / X Air)
+Connect the console's network port to the same network as this computer, then
+click **Console → Find**. On a Mac, if FC Theatre asks to find devices on your
+local network, click **Allow**.
+
 ## Updating
 Download the newer installer and install it over the old one. Show files are kept.
 

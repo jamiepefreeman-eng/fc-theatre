@@ -46,9 +46,9 @@
     return {
       on: true,
       hpf: { on: false, freq: 80 },
-      low: { freq: 120, gain: 0 },
+      low: { freq: 120, gain: 0, q: 0.7, type: 'shelf' },
       mid: { freq: 1000, gain: 0, q: 1 },
-      high: { freq: 8000, gain: 0 },
+      high: { freq: 8000, gain: 0, q: 0.7, type: 'shelf' },
       lpf: { on: false, freq: 16000 },
     };
   }
@@ -59,6 +59,9 @@
     const t = ctx.currentTime;
     const set = (p, v) => p.setTargetAtTime(v, t, smooth);
     set(nodes.hpf.frequency, on && e.hpf.on ? e.hpf.freq : 10);
+    setBandType(nodes, e);
+    set(nodes.low.Q, e.low.q ?? 0.7);
+    set(nodes.high.Q, e.high.q ?? 0.7);
     set(nodes.low.frequency, e.low.freq);
     set(nodes.low.gain, on ? e.low.gain : 0);
     set(nodes.mid.frequency, e.mid.freq);
@@ -67,6 +70,14 @@
     set(nodes.high.frequency, e.high.freq);
     set(nodes.high.gain, on ? e.high.gain : 0);
     set(nodes.lpf.frequency, on && e.lpf.on ? e.lpf.freq : 22000);
+  }
+
+  // Low/high bands can be a shelf or a fully parametric (peaking) band
+  function setBandType(nodes, e) {
+    const lt = e.low.type === 'peq' ? 'peaking' : 'lowshelf';
+    const ht = e.high.type === 'peq' ? 'peaking' : 'highshelf';
+    if (nodes.low.type !== lt) nodes.low.type = lt;
+    if (nodes.high.type !== ht) nodes.high.type = ht;
   }
 
   function makeEqNodes(ctx) {
@@ -454,6 +465,9 @@
       const e = eq || defaultEq();
       const on = e.on !== false;
       nodes.hpf.frequency.value = on && e.hpf.on ? e.hpf.freq : 10;
+      setBandType(nodes, e);
+      nodes.low.Q.value = e.low.q ?? 0.7;
+      nodes.high.Q.value = e.high.q ?? 0.7;
       nodes.low.frequency.value = e.low.freq;
       nodes.low.gain.value = on ? e.low.gain : 0;
       nodes.mid.frequency.value = e.mid.freq;

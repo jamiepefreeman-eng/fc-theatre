@@ -5,7 +5,7 @@ Live theatre sound-cue playback by **Freeman Creative**. Mac and Windows.
 ## What it does
 
 - **Cue list with a big GO button.** Space fires the cue on standby and moves to the next one.
-- **Full control of each cue:** volume, pan, in/out trim points, fade in and fade out (drag them on the waveform), loop, and a 5-band EQ (low cut, low shelf, mid, high shelf, high cut) with presets such as Telephone, Old radio and Distant. Changes apply live, even while a cue is playing.
+- **Full control of each cue:** volume, pan, in/out trim points, fade in and fade out (drag them on the waveform), loop, and a 5-band EQ (low cut, low, mid, high, high cut). The low and high bands switch between shelf and PEQ, with Q with presets such as Telephone, Old radio and Distant. Changes apply live, even while a cue is playing.
 - **Fade cues and Stop cues** let you fade a playing track to any level (and stop it), or stop it, as its own step in the show.
 - **Pre-wait, Auto-continue and Auto-follow** let you chain cues together.
 - **Hotkeys** fire sound effects instantly (doorbell on `D`, phone on `F1`…) without touching standby.
@@ -16,6 +16,7 @@ Live theatre sound-cue playback by **Freeman Creative**. Mac and Windows.
 - **Remote control from a phone or tablet.** Click **Remote** in the top bar and turn it on. Then scan the QR code, or type the address into any browser on the same Wi-Fi. You get GO, Previous/Next, Pause, Fade All, Stop All, the cue list with tap-to-fire, a Now Playing list, and master volume. A PIN is optional. No app needed.
 - **MIDI control.** Plug in any USB MIDI controller (pads, buttons, faders) and click **MIDI** in the top bar. Click **Learn**, then press a button to map it. You can map GO, Pause, Fade All, Stop All, Next/Previous, Preview, and a fader or knob for Master volume. To give a cue its own pad, select the cue and use **Trigger → MIDI → Learn**.
 - **Resizable layout.** Drag the bars between any panels, and the column edges in the cue list. FC Theatre remembers your layout. Double-click a bar to reset it, or use **View → Reset Layout**.
+- **Sound console mic scenes (X32 / M32 / X Air).** Click **Console**, then **Find** or type the console's IP, and connect. Add your actor mic channels (for example `1-12`). FC Theatre can copy their names from the console. In the scene grid, tick which mics are on in each scene. Link a scene to any cue (**Trigger → Mic scene**), or add a **🎤 Mic cue**. When the cue fires, only that scene's mics are unmuted and every other actor mic is muted. Band and playback channels are never touched. You can also assign mics to DCAs for each scene. The **MICS** strip shows what's live on the console, and clicking a mic turns it on or off by hand.
 - **Saving.** Shows save as `.fcshow` files. Audio stays where it is on disk. If you keep the audio in a folder next to the show file, you can move the whole folder to another computer.
 
 ## Keyboard

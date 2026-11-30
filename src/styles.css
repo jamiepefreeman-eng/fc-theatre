@@ -355,3 +355,56 @@ body.resizing.row { cursor: row-resize !important; }
 .tab-pane .row .hotkey, .tab-pane .row .midi-in { flex: 1; width: auto; min-width: 70px; }
 .tab-pane .row select { min-width: 0; }
 .tab-pane .row .btn { flex-shrink: 0; }
+
+/* ───── Console / mic scenes ───── */
+#btnConsole.on .rdot { background: var(--green); box-shadow: 0 0 6px var(--green); }
+#btnConsole.warn .rdot { background: var(--amber); box-shadow: 0 0 6px var(--amber); }
+.type-tag.mics { color: #c58be8; }
+.console-card { width: 1080px; max-width: 95vw; display: flex; flex-direction: column; }
+.con-sec { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
+.con-row { flex-wrap: wrap; margin: 8px 0 0; }
+.con-row > select { flex: 0 0 auto !important; }
+.con-ip { width: 230px; }
+.con-status { font-size: 12px; color: var(--dim); }
+.con-status.ok { color: var(--green); }
+.con-status.bad { color: var(--amber); }
+.con-found { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.con-found .btn { font-size: 12px; }
+.scene-grid-wrap { overflow: auto; max-height: 46vh; border: 1px solid var(--line); border-radius: 8px; background: var(--bg2); }
+.scene-grid { border-collapse: separate; border-spacing: 0; font-size: 12px; }
+.scene-grid th, .scene-grid td { border-bottom: 1px solid #242424; border-right: 1px solid #242424; padding: 0; }
+.scene-grid thead th { position: sticky; top: 0; background: var(--panel); z-index: 2; vertical-align: bottom; }
+.scene-grid .sc-name-h, .scene-grid .sc-name { position: sticky; left: 0; background: var(--panel); z-index: 1; min-width: 230px; }
+.scene-grid thead .sc-name-h { z-index: 3; text-align: left; padding: 8px; color: var(--dim); font-size: 10px; letter-spacing: .15em; }
+.mic-h { width: 46px; min-width: 46px; padding: 6px 2px !important; text-align: center; }
+.mic-h .mic-ch { font-family: var(--mono); color: var(--dim); font-size: 10px; display: block; }
+.mic-h input { width: 100%; background: transparent; border: none; color: var(--text); font-size: 11px; text-align: center; padding: 2px 0; writing-mode: vertical-rl; transform: rotate(180deg); height: 86px; }
+.mic-h input:focus { outline: 1px solid var(--orange); }
+.mic-h .mic-x { display: block; margin: 2px auto 0; color: var(--dim2); background: none; border: none; cursor: pointer; font-size: 11px; }
+.mic-h .mic-x:hover { color: var(--red); }
+.sc-name { display: flex; align-items: center; gap: 4px; padding: 4px 6px !important; }
+.sc-name input { flex: 1; min-width: 0; background: transparent; border: 1px solid transparent; border-radius: 5px; padding: 5px 6px; font-weight: 600; }
+.sc-name input:focus { border-color: var(--orange); outline: none; background: var(--bg); }
+.sc-name .row-btn { padding: 3px 6px; }
+.sc-name.current input { color: var(--green); }
+.cell { width: 46px; height: 36px; text-align: center; cursor: pointer; }
+.cell:hover { background: #262626; }
+.cell.on { background: rgba(76,194,122,.22); }
+.cell.on::before { content: '●'; color: var(--green); font-size: 14px; }
+.cell select { width: 42px; font-size: 11px; padding: 1px !important; background: #1d2b22 !important; border-color: #2f5a3d !important; color: var(--green); }
+.cell.on.has-sel::before { content: none; }
+.scene-empty { padding: 24px; color: var(--dim); text-align: center; }
+
+.mics-panel { border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.mic-scene-name { color: var(--green); letter-spacing: .04em; font-size: 12px; text-transform: none; font-weight: 600; }
+.mic-chips { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 12px; }
+.mic-chip { font-size: 11px; padding: 4px 8px; border-radius: 12px; background: #262626; border: 1px solid var(--line2); color: var(--dim); cursor: pointer; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mic-chip.on { background: rgba(76,194,122,.18); border-color: rgba(76,194,122,.6); color: #bff0cf; }
+.mic-chip .n { font-family: var(--mono); opacity: .6; margin-right: 4px; }
+.mic-tag { font-size: 11px; margin-left: 4px; }
+.standby-mics { color: #bff0cf; font-style: normal; }
+
+.band-h { gap: 6px; }
+.band-type { font-size: 9px; font-weight: 800; letter-spacing: .08em; padding: 2px 6px; border-radius: 4px; border: 1px solid var(--line2); background: var(--panel2); color: var(--dim); cursor: pointer; }
+.band-type.peq { color: var(--orange); border-color: var(--orange-lo); background: #2a2018; }
+.band input.q-off { opacity: .35; }
