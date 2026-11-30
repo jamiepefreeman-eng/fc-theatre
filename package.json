@@ -1,0 +1,77 @@
+{
+  "name": "fc-theatre",
+  "productName": "FC Theatre",
+  "version": "1.0.0",
+  "description": "Live theatre sound cue playback by Freeman Creative",
+  "author": "Freeman Creative",
+  "license": "UNLICENSED",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^37.2.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.freemancreative.fctheatre",
+    "productName": "FC Theatre",
+    "copyright": "\u00a9 2026 Freeman Creative",
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "assets/**/*"
+    ],
+    "fileAssociations": [
+      {
+        "ext": "fcshow",
+        "name": "FC Theatre Show",
+        "role": "Editor"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.music",
+      "icon": "assets/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "FC-Theatre-${version}-mac.${ext}",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ]
+    },
+    "win": {
+      "icon": "assets/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "FC Theatre",
+      "artifactName": "FC-Theatre-${version}-setup.${ext}"
+    },
+    "dmg": {
+      "title": "FC Theatre",
+      "artifactName": "FC-Theatre-${version}-mac.${ext}"
+    }
+  }
+}

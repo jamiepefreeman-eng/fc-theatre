@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Freeman Creative "FC" mark (stand-in — replace with FC_Emblem.png) -->
+  <polygon points="430,96 82,96 82,416 430,416 430,350 150,350 150,162 430,162" fill="#CF8035"/>
+  <g fill="#F1F1F1" stroke="#121212" stroke-width="8" stroke-linejoin="miter">
+    <path d="M222 36 H404 V100 H290 V196 H374 V256 H290 V476 H222 V256 H138 V196 H222 Z"/>
+  </g>
+</svg>

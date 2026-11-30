@@ -1,0 +1,36 @@
+# Installing FC Theatre
+
+Download the newest installer from the project's **GitHub → Releases** page,
+under "Assets". You don't need any other software.
+
+## Mac (Apple Silicon or Intel)
+1. Download the file ending in **-mac.dmg** and double-click it.
+2. Drag **FC Theatre** into **Applications**.
+3. The first time you open it, macOS says it "can't verify" the app.
+   That's because the app isn't registered with Apple yet (see the note at the bottom). Click **Done**, then:
+   * Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to FC Theatre.
+   * Enter your password, then click **Open**. After that it opens normally.
+
+## Windows 10 / 11
+1. Download the file ending in **-setup.exe** and run it.
+2. If a blue "Windows protected your PC" box appears, click **More info → Run anyway**.
+3. Click through the installer. FC Theatre appears in the Start menu and on the desktop.
+
+## YouTube import
+The first time you import a YouTube link, FC Theatre downloads its YouTube
+helper by itself, so the computer needs internet that one time. Nothing else
+needs installing.
+
+## Updating
+Download the newer installer and install it over the old one. Show files are kept.
+
+## Moving a show to another computer
+Keep the show file (`.fcshow`) and its audio in the same folder, then copy the
+whole folder across. FC Theatre finds the audio next to the show automatically.
+
+---
+**About those warnings:** they appear because the app isn't code-signed yet.
+Removing them costs money: an Apple Developer account is US$99 a year, and a
+Windows signing certificate is roughly US$100–400 a year, or less through
+Azure Trusted Signing. Once you have those, the build can sign the installers
+automatically, and both warnings go away.

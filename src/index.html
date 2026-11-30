@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <title>FC Theatre</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- ───────── Top bar ───────── -->
+    <header class="topbar">
+      <div class="brand">
+        <img class="brand-mark" src="../assets/FC_Emblem.png" alt="FC" data-fallback="../assets/fc-emblem.svg" />
+        <div class="brand-text">
+          <span class="brand-name">FC THEATRE</span>
+          <span class="brand-sub">— FREEMAN CREATIVE —</span>
+        </div>
+      </div>
+
+      <div class="show-title">
+        <input id="showName" class="show-name" value="Untitled Show" spellcheck="false" title="Show name" />
+        <span id="dirtyDot" class="dirty-dot" title="Unsaved changes" hidden>●</span>
+      </div>
+
+      <div class="topbar-right">
+        <div class="file-btns">
+          <button class="btn ghost" id="btnNew" title="New show (Ctrl/⌘+N)">New</button>
+          <button class="btn ghost" id="btnOpen" title="Open show (Ctrl/⌘+O)">Open</button>
+          <button class="btn ghost" id="btnSave" title="Save show (Ctrl/⌘+S)">Save</button>
+        </div>
+
+        <div class="master">
+          <label>MASTER</label>
+          <input type="range" id="masterVol" min="-60" max="6" step="0.5" value="0" class="fader-h" />
+          <span id="masterVal" class="mono">0.0 dB</span>
+          <div class="meter" id="meter">
+            <div class="meter-row"><div class="meter-fill" id="meterL"></div><div class="meter-hold" id="holdL"></div></div>
+            <div class="meter-row"><div class="meter-fill" id="meterR"></div><div class="meter-hold" id="holdR"></div></div>
+          </div>
+        </div>
+
+        <div class="clock mono" id="clock">00:00:00</div>
+        <button class="btn icon" id="btnSettings" title="Settings">⚙</button>
+      </div>
+    </header>
+
+    <!-- ───────── Main ───────── -->
+    <main class="main">
+      <section class="left">
+        <!-- Transport -->
+        <div class="transport">
+          <button id="btnGo" class="go">
+            <span class="go-label">GO</span>
+            <span class="go-key">SPACE</span>
+          </button>
+          <div class="standby">
+            <div class="standby-label">STANDING BY</div>
+            <div class="standby-cue">
+              <span id="standbyNum" class="standby-num">—</span>
+              <span id="standbyName" class="standby-name">No cues yet — import audio to get started</span>
+            </div>
+            <div id="standbyNotes" class="standby-notes"></div>
+          </div>
+          <div class="transport-btns">
+            <button id="btnPause" class="tbtn" title="Pause / resume everything (P)"><span>⏸</span>PAUSE<small>P</small></button>
+            <button id="btnFadeAll" class="tbtn warn" title="Fade out everything (Esc)"><span>◢</span>FADE ALL<small>ESC</small></button>
+            <button id="btnStopAll" class="tbtn danger" title="Stop everything now (Shift+Esc or Esc twice)"><span>■</span>STOP ALL<small>⇧ESC</small></button>
+          </div>
+        </div>
+
+        <!-- Toolbar -->
+        <div class="toolbar">
+          <button class="btn" id="btnAddAudio">＋ Audio</button>
+          <button class="btn yt" id="btnAddYT">▶ YouTube</button>
+          <button class="btn" id="btnAddFade" title="Add a fade cue for the selected cue">◢ Fade cue</button>
+          <button class="btn" id="btnAddStop" title="Add a stop cue for the selected cue">■ Stop cue</button>
+          <span class="sep"></span>
+          <button class="btn ghost" id="btnDup" title="Duplicate (Ctrl/⌘+D)">Duplicate</button>
+          <button class="btn ghost" id="btnDel" title="Delete (Delete/Backspace)">Delete</button>
+          <button class="btn ghost" id="btnRenumber" title="Renumber all cues 1, 2, 3…">Renumber</button>
+          <button class="btn ghost" id="btnUndo" title="Undo (Ctrl/⌘+Z)">↶ Undo</button>
+          <span class="grow"></span>
+          <label class="switch" title="Show Mode locks editing and enlarges the cue list for the performance">
+            <input type="checkbox" id="showMode" />
+            <span class="switch-track"></span>
+            <span class="switch-label">SHOW MODE</span>
+          </label>
+        </div>
+
+        <!-- Cue list -->
+        <div class="cuelist-wrap" id="cuelistWrap">
+          <table class="cuelist">
+            <thead>
+              <tr>
+                <th class="c-sb"></th>
+                <th class="c-num">#</th>
+                <th class="c-name">Cue</th>
+                <th class="c-type">Type</th>
+                <th class="c-key">Key</th>
+                <th class="c-fades">Fades</th>
+                <th class="c-dur">Length</th>
+                <th class="c-follow">Then</th>
+                <th class="c-act"></th>
+              </tr>
+            </thead>
+            <tbody id="cueBody"></tbody>
+          </table>
+          <div class="empty" id="emptyState">
+            <div class="empty-mark"><img src="../assets/FC_Full_Logo_White.png" alt="Freeman Creative" data-fallback="../assets/fc-emblem.svg" /></div>
+            <h2>Build your show</h2>
+            <p>Drag audio files here, click <b>＋ Audio</b>, or paste a YouTube link anywhere (<kbd>Ctrl/⌘</kbd>+<kbd>V</kbd>).</p>
+          </div>
+          <div class="drop-overlay" id="dropOverlay">Drop audio files to add cues</div>
+        </div>
+      </section>
+
+      <!-- Active cues -->
+      <aside class="right">
+        <div class="panel-title">NOW PLAYING <span id="activeCount" class="pill">0</span></div>
+        <div class="active-list" id="activeList">
+          <div class="active-empty">Silence.</div>
+        </div>
+        <div class="panel-title">DOWNLOADS</div>
+        <div class="dl-list" id="dlList"><div class="active-empty small">Paste a YouTube link to import it.</div></div>
+      </aside>
+    </main>
+
+    <!-- ───────── Inspector ───────── -->
+    <section class="inspector" id="inspector">
+      <div class="insp-empty" id="inspEmpty">Select a cue to edit it.</div>
+      <div class="insp-body" id="inspBody" hidden>
+        <div class="insp-head">
+          <span class="insp-color" id="inspColorDot"></span>
+          <input id="inNumber" class="insp-num" title="Cue number" />
+          <input id="inName" class="insp-name" title="Cue name" />
+          <div class="insp-head-btns">
+            <button class="btn" id="btnPreview" title="Play this cue without moving standby">▶ Preview</button>
+            <button class="btn ghost" id="btnStopCue">■ Stop</button>
+            <button class="btn ghost" id="btnReveal" title="Show file">File…</button>
+          </div>
+        </div>
+
+        <div class="insp-grid">
+          <!-- Waveform -->
+          <div class="wave-col" id="waveCol">
+            <div class="wave-wrap" id="waveWrap">
+              <canvas id="wave"></canvas>
+              <div class="wave-help">Drag <b class="c-in">IN</b> / <b class="c-out">OUT</b> markers · drag the top handles to set fades · double-click to preview from there</div>
+            </div>
+            <div class="wave-fields">
+              <label>In <input id="inIn" class="time-in" /></label>
+              <label>Out <input id="inOut" class="time-in" /></label>
+              <label>Fade in <input id="inFadeIn" type="number" min="0" step="0.1" class="num" />s</label>
+              <label>Fade out <input id="inFadeOut" type="number" min="0" step="0.1" class="num" />s</label>
+              <label class="chk"><input type="checkbox" id="inLoop" /> Loop</label>
+              <button class="btn ghost small" id="btnResetTrim">Reset trim</button>
+            </div>
+          </div>
+
+          <!-- Tabs -->
+          <div class="ctl-col">
+            <div class="tabs">
+              <button class="tab active" data-tab="level">Level</button>
+              <button class="tab" data-tab="eq">EQ</button>
+              <button class="tab" data-tab="trigger">Trigger</button>
+            </div>
+
+            <!-- Level -->
+            <div class="tab-pane active" data-pane="level">
+              <div class="row">
+                <label>Volume</label>
+                <input type="range" id="inVol" min="-60" max="12" step="0.5" class="fader-h" />
+                <span class="mono val" id="inVolVal"></span>
+              </div>
+              <div class="row">
+                <label>Pan</label>
+                <input type="range" id="inPan" min="-1" max="1" step="0.01" class="fader-h pan" />
+                <span class="mono val" id="inPanVal"></span>
+              </div>
+              <div class="row">
+                <label>Colour</label>
+                <div class="swatches" id="swatches"></div>
+              </div>
+              <div class="row notes-row">
+                <label>Notes</label>
+                <textarea id="inNotes" rows="2" placeholder="Called on: “Lights fade as she exits”"></textarea>
+              </div>
+              <p class="hint">Double-click any slider to reset it.</p>
+            </div>
+
+            <!-- EQ -->
+            <div class="tab-pane" data-pane="eq">
+              <div class="eq-top">
+                <label class="chk"><input type="checkbox" id="eqOn" /> EQ on</label>
+                <button class="btn ghost small" id="btnEqFlat">Flatten</button>
+                <select id="eqPreset" class="small-select">
+                  <option value="">Presets…</option>
+                  <option value="phone">Telephone</option>
+                  <option value="radio">Old radio</option>
+                  <option value="distant">Distant / next room</option>
+                  <option value="warm">Warm</option>
+                  <option value="bright">Bright</option>
+                  <option value="voice">Voice clarity</option>
+                  <option value="rumble">Cut rumble</option>
+                </select>
+              </div>
+              <canvas id="eqCurve" class="eq-curve"></canvas>
+              <div class="eq-bands">
+                <div class="band">
+                  <div class="band-h"><label class="chk"><input type="checkbox" id="eqHpfOn" /> Low cut</label></div>
+                  <input type="range" id="eqHpfF" min="0" max="1" step="0.001" class="fader-h" />
+                  <span class="mono" id="eqHpfFV"></span>
+                </div>
+                <div class="band">
+                  <div class="band-h">Low</div>
+                  <input type="range" id="eqLowG" min="-18" max="18" step="0.5" class="fader-h" />
+                  <span class="mono" id="eqLowGV"></span>
+                  <input type="range" id="eqLowF" min="0" max="1" step="0.001" class="fader-h thin" />
+                  <span class="mono dim" id="eqLowFV"></span>
+                </div>
+                <div class="band">
+                  <div class="band-h">Mid</div>
+                  <input type="range" id="eqMidG" min="-18" max="18" step="0.5" class="fader-h" />
+                  <span class="mono" id="eqMidGV"></span>
+                  <input type="range" id="eqMidF" min="0" max="1" step="0.001" class="fader-h thin" />
+                  <span class="mono dim" id="eqMidFV"></span>
+                  <input type="range" id="eqMidQ" min="0.3" max="8" step="0.1" class="fader-h thin" />
+                  <span class="mono dim" id="eqMidQV"></span>
+                </div>
+                <div class="band">
+                  <div class="band-h">High</div>
+                  <input type="range" id="eqHighG" min="-18" max="18" step="0.5" class="fader-h" />
+                  <span class="mono" id="eqHighGV"></span>
+                  <input type="range" id="eqHighF" min="0" max="1" step="0.001" class="fader-h thin" />
+                  <span class="mono dim" id="eqHighFV"></span>
+                </div>
+                <div class="band">
+                  <div class="band-h"><label class="chk"><input type="checkbox" id="eqLpfOn" /> High cut</label></div>
+                  <input type="range" id="eqLpfF" min="0" max="1" step="0.001" class="fader-h" />
+                  <span class="mono" id="eqLpfFV"></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Trigger -->
+            <div class="tab-pane" data-pane="trigger">
+              <div class="row">
+                <label>Pre-wait</label>
+                <input type="number" id="inPreWait" min="0" step="0.1" class="num" /> <span class="dim">seconds before it starts</span>
+              </div>
+              <div class="row">
+                <label>Then</label>
+                <select id="inFollow">
+                  <option value="none">Wait for next GO</option>
+                  <option value="continue">Auto-continue (fire next cue at the same time)</option>
+                  <option value="follow">Auto-follow (fire next cue when this one ends)</option>
+                </select>
+              </div>
+              <div class="row">
+                <label>Hotkey</label>
+                <input id="inHotkey" class="hotkey" readonly placeholder="Click, then press a key" />
+                <button class="btn ghost small" id="btnClearKey">Clear</button>
+              </div>
+              <div class="row">
+                <label>Retrigger</label>
+                <select id="inRetrig">
+                  <option value="restart">Restart if already playing</option>
+                  <option value="layer">Play another copy on top</option>
+                  <option value="toggle">Stop if already playing (toggle)</option>
+                </select>
+              </div>
+              <p class="hint">Hotkeys fire a cue instantly without touching standby — great for doorbells, phones and gunshots.</p>
+            </div>
+
+            <!-- Fade/Stop cue options (shown for those types) -->
+            <div class="tab-pane" data-pane="fade">
+              <div class="row">
+                <label>Target</label>
+                <select id="inTarget"></select>
+              </div>
+              <div class="row fade-only">
+                <label>Fade to</label>
+                <input type="range" id="inFadeTo" min="-60" max="12" step="0.5" class="fader-h" />
+                <span class="mono val" id="inFadeToVal"></span>
+              </div>
+              <div class="row">
+                <label>Over</label>
+                <input type="number" id="inFadeTime" min="0" step="0.1" class="num" /> <span class="dim">seconds</span>
+              </div>
+              <div class="row fade-only">
+                <label class="chk"><input type="checkbox" id="inStopAfter" /> Stop the target when the fade finishes</label>
+              </div>
+              <div class="row">
+                <label>Pre-wait</label>
+                <input type="number" id="inPreWait2" min="0" step="0.1" class="num" /> <span class="dim">s</span>
+              </div>
+              <div class="row">
+                <label>Then</label>
+                <select id="inFollow2">
+                  <option value="none">Wait for next GO</option>
+                  <option value="continue">Auto-continue</option>
+                  <option value="follow">Auto-follow (after fade)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ───────── YouTube modal ───────── -->
+  <div class="modal" id="ytModal" hidden>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3><span class="yt-badge">▶</span> Import from YouTube</h3>
+        <button class="btn icon ghost" data-close>✕</button>
+      </div>
+      <p class="dim">Paste one or more links (one per line). The audio downloads and drops straight into your cue list.</p>
+      <textarea id="ytUrls" rows="4" placeholder="https://www.youtube.com/watch?v=…"></textarea>
+      <p class="hint">Only use audio you have the rights to use in your production.</p>
+      <div class="modal-foot">
+        <button class="btn ghost" id="btnYtFolder">Open downloads folder</button>
+        <span class="grow"></span>
+        <button class="btn ghost" data-close>Cancel</button>
+        <button class="btn primary" id="btnYtGo">Download &amp; import</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ───────── Settings modal ───────── -->
+  <div class="modal" id="settingsModal" hidden>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Settings</h3>
+        <button class="btn icon ghost" data-close>✕</button>
+      </div>
+      <div class="row">
+        <label>Audio output</label>
+        <select id="outDevice"></select>
+      </div>
+      <div class="row">
+        <label>Fade All time</label>
+        <input type="number" id="panicFade" min="0" step="0.5" class="num" /> <span class="dim">seconds (Esc)</span>
+      </div>
+      <div class="row">
+        <label>Default fade-in</label>
+        <input type="number" id="defFadeIn" min="0" step="0.1" class="num" /> <span class="dim">s for new cues</span>
+      </div>
+      <div class="row">
+        <label>Default fade-out</label>
+        <input type="number" id="defFadeOut" min="0" step="0.1" class="num" /> <span class="dim">s for new cues</span>
+      </div>
+      <div class="row">
+        <label class="chk"><input type="checkbox" id="autoAdvance" /> After GO, move standby to the next cue</label>
+      </div>
+      <hr />
+      <div class="row">
+        <label>YouTube</label>
+        <button class="btn ghost" id="btnYtUpdate">Update downloader</button>
+        <span class="dim" id="ytVersion"></span>
+      </div>
+      <p class="hint">If YouTube downloads start failing, click “Update downloader” — YouTube changes often.</p>
+      <hr />
+      <div class="shortcuts">
+        <h4>Keyboard</h4>
+        <div><kbd>Space</kbd> GO</div>
+        <div><kbd>Esc</kbd> Fade all · <kbd>Esc</kbd><kbd>Esc</kbd> stop now</div>
+        <div><kbd>P</kbd> Pause / resume all</div>
+        <div><kbd>↑</kbd><kbd>↓</kbd> Move standby</div>
+        <div><kbd>Enter</kbd> Preview selected</div>
+        <div><kbd>⌘/Ctrl</kbd>+<kbd>D</kbd> Duplicate · <kbd>Del</kbd> Delete</div>
+        <div><kbd>⌘/Ctrl</kbd>+<kbd>Z</kbd> Undo</div>
+        <div><kbd>⌘/Ctrl</kbd>+<kbd>V</kbd> Paste a YouTube link to import</div>
+      </div>
+      <div class="about">
+        <img src="../assets/FC_Full_Logo_White.png" alt="Freeman Creative" data-fallback="../assets/fc-emblem.svg" />
+        <div><b>FC Theatre</b> <span id="appVersion"></span><br /><span class="dim">Freeman Creative · Brandon MB · Finding Wonder · Revealing Jesus</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+  <input type="file" id="filePicker" accept="audio/*,.m4a,.webm,.opus" multiple hidden />
+
+  <script src="engine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

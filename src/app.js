@@ -1,0 +1,1783 @@
+// FC Theatre — app logic
+// Freeman Creative · 2026
+(function () {
+  'use strict';
+
+  const { Engine, defaultEq, MIN_DB } = window.FCAudio;
+  const fc = window.fc || { isDesktop: false };
+  const $ = (id) => document.getElementById(id);
+  const engine = new Engine();
+
+  // ───────────────────────── Helpers ─────────────────────────
+  const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const isTyping = (el) => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(el.type)) || el.isContentEditable);
+
+  function fmtTime(t, decimals = 2) {
+    if (t == null || !isFinite(t)) return '∞';
+    const neg = t < 0;
+    t = Math.abs(t);
+    const m = Math.floor(t / 60);
+    const s = t - m * 60;
+    const ss = s.toFixed(decimals).padStart(decimals ? 3 + decimals : 2, '0');
+    return (neg ? '-' : '') + `${String(m).padStart(2, '0')}:${ss}`;
+  }
+  function parseTime(str) {
+    str = String(str).trim();
+    if (!str) return null;
+    const parts = str.split(':').map(Number);
+    if (parts.some((n) => isNaN(n))) return null;
+    return parts.reduce((acc, n) => acc * 60 + n, 0);
+  }
+  const fmtDb = (db) => (db <= MIN_DB ? '−∞ dB' : `${db > 0 ? '+' : ''}${Number(db).toFixed(1)} dB`);
+  const fmtPan = (p) => (Math.abs(p) < 0.01 ? 'C' : p < 0 ? `L${Math.round(-p * 100)}` : `R${Math.round(p * 100)}`);
+  const fmtHz = (f) => (f >= 1000 ? `${(f / 1000).toFixed(f >= 10000 ? 0 : 1)}k` : `${Math.round(f)}`) + 'Hz';
+  const logMap = (v, lo, hi) => lo * Math.pow(hi / lo, v);
+  const logUnmap = (f, lo, hi) => Math.log(f / lo) / Math.log(hi / lo);
+  const baseName = (p) => String(p || '').split(/[\\/]/).pop();
+  const stripExt = (n) => n.replace(/\.[^.]+$/, '');
+  const prettyTitle = (n) => stripExt(n).replace(/\s*\[[A-Za-z0-9_-]{11}\]$/, '').replace(/_/g, ' ').trim();
+
+  const COLORS = ['', '#e0524a', '#cf8035', '#e5b33c', '#4cc27a', '#5aa2e0', '#a77de0', '#e070b8'];
+  const KEY_RESERVED = ['Space', 'Escape', 'KeyP', 'ArrowUp', 'ArrowDown', 'Enter', 'Delete', 'Backspace', 'Tab'];
+
+  function keyLabel(code) {
+    if (!code) return '';
+    if (code.startsWith('Key')) return code.slice(3);
+    if (code.startsWith('Digit')) return code.slice(5);
+    if (code.startsWith('Numpad')) return 'Num' + code.slice(6);
+    return code;
+  }
+
+  let toastTimer;
+  function toast(msg, err = false, ms = 3200) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.className = 'toast' + (err ? ' err' : '');
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (t.hidden = true), ms);
+  }
+
+  // Logo fallback (uses your PNG if present, otherwise the built-in SVG)
+  document.querySelectorAll('img[data-fallback]').forEach((img) => {
+    img.addEventListener('error', function onErr() {
+      img.removeEventListener('error', onErr);
+      img.src = img.dataset.fallback;
+    });
+    if (img.complete && img.naturalWidth === 0) img.src = img.dataset.fallback;
+  });
+
+  if (/Mac/i.test(navigator.platform) && fc.isDesktop) document.body.classList.add('mac');
+
+  // ───────────────────────── Show model ─────────────────────────
+  function newShow() {
+    return {
+      app: 'FC Theatre',
+      version: 1,
+      name: 'Untitled Show',
+      settings: { masterDb: 0, outputDeviceId: '', panicFade: 2, defFadeIn: 0, defFadeOut: 0, autoAdvance: true },
+      cues: [],
+    };
+  }
+
+  function newAudioCue(props = {}) {
+    return {
+      id: uid(),
+      type: 'audio',
+      number: nextNumber(),
+      name: 'New cue',
+      notes: '',
+      color: '',
+      file: null,
+      relFile: null,
+      fileName: '',
+      duration: 0,
+      inPoint: 0,
+      outPoint: null,
+      volume: 0,
+      pan: 0,
+      fadeIn: S.show.settings.defFadeIn || 0,
+      fadeOut: S.show.settings.defFadeOut || 0,
+      loop: false,
+      eq: defaultEq(),
+      preWait: 0,
+      follow: 'none',
+      hotkey: '',
+      retrigger: 'restart',
+      ...props,
+    };
+  }
+
+  function newControlCue(type, target) {
+    return {
+      id: uid(),
+      type, // 'fade' | 'stop'
+      number: nextNumber(),
+      name: '',
+      notes: '',
+      color: '',
+      target: target ? target.id : '',
+      fadeTo: MIN_DB,
+      fadeTime: type === 'fade' ? 3 : 0,
+      stopAfter: true,
+      preWait: 0,
+      follow: 'none',
+      hotkey: '',
+    };
+  }
+
+  const S = {
+    show: newShow(),
+    showPath: null,
+    dirty: false,
+    selectedId: null,
+    standbyId: null,
+    missing: new Set(),
+    loading: new Set(),
+    undo: [],
+    lastUndoAt: 0,
+    pending: new Set(), // pre-wait / follow timers
+    blobs: new Map(), // browser mode: key -> File
+  };
+
+  const cues = () => S.show.cues;
+  const cueById = (id) => cues().find((c) => c.id === id);
+  const cueIndex = (id) => cues().findIndex((c) => c.id === id);
+  const bufKey = (c) => c.file || c._blobKey || null;
+
+  function nextNumber() {
+    let max = 0;
+    for (const c of S.show.cues) {
+      const n = parseFloat(c.number);
+      if (!isNaN(n)) max = Math.max(max, Math.floor(n));
+    }
+    return String(max + 1);
+  }
+
+  // Number for a cue inserted at position idx (e.g. between 2 and 3 → 2.5)
+  function numberAt(idx) {
+    const prev = parseFloat(cues()[idx - 1]?.number);
+    const next = parseFloat(cues()[idx]?.number);
+    if (isNaN(next)) return nextNumber();
+    const p = isNaN(prev) ? 0 : prev;
+    if (Math.floor(p) + 1 < next) return String(Math.floor(p) + 1);
+    const mid = (p + next) / 2;
+    const n = Math.round(mid * 100) / 100;
+    return n > p && n < next ? String(n) : nextNumber();
+  }
+
+  function cueLabel(c) {
+    if (!c) return '';
+    if (c.type === 'audio') return c.name || c.fileName || 'Untitled';
+    const t = cueById(c.target);
+    const tn = t ? `${t.name} (${t.number})` : '(choose a target)';
+    if (c.name) return c.name;
+    if (c.type === 'stop') return `Stop: ${tn}`;
+    return (c.fadeTo ?? MIN_DB) <= MIN_DB ? `Fade out: ${tn}` : `Fade to ${fmtDb(c.fadeTo)}: ${tn}`;
+  }
+
+  function cueLength(c) {
+    if (c.type !== 'audio') return c.fadeTime || 0;
+    const dur = c.duration || 0;
+    if (!dur) return null;
+    const out = c.outPoint && c.outPoint > c.inPoint ? Math.min(c.outPoint, dur) : dur;
+    return Math.max(0, out - (c.inPoint || 0));
+  }
+
+  // ───────────────────────── Dirty / undo / autosave ─────────────────────────
+  let backupTimer;
+  function markDirty() {
+    S.dirty = true;
+    $('dirtyDot').hidden = false;
+    clearTimeout(backupTimer);
+    backupTimer = setTimeout(saveBackup, 600);
+  }
+  function markClean() {
+    S.dirty = false;
+    $('dirtyDot').hidden = true;
+    saveBackup();
+  }
+  function serialShow() {
+    return JSON.parse(JSON.stringify(S.show, (k, v) => (k.startsWith('_') ? undefined : v)));
+  }
+  function saveBackup() {
+    try {
+      localStorage.setItem('fc-theatre-session', JSON.stringify({ path: S.showPath, dirty: S.dirty, show: serialShow(), standby: S.standbyId }));
+    } catch {}
+  }
+
+  function pushUndo(force) {
+    const now = Date.now();
+    if (!force && now - S.lastUndoAt < 700) return;
+    S.lastUndoAt = now;
+    S.undo.push(JSON.stringify(S.show));
+    if (S.undo.length > 80) S.undo.shift();
+  }
+  function undo() {
+    const snap = S.undo.pop();
+    if (!snap) return toast('Nothing to undo');
+    const keys = new Map(cues().map((c) => [c.id, c._blobKey]));
+    S.show = JSON.parse(snap);
+    cues().forEach((c) => keys.get(c.id) && (c._blobKey = keys.get(c.id)));
+    S.lastUndoAt = 0;
+    if (!cueById(S.selectedId)) S.selectedId = null;
+    if (!cueById(S.standbyId)) S.standbyId = cues()[0]?.id || null;
+    cues().forEach((c) => engine.updateCue(c));
+    markDirty();
+    renderAll();
+  }
+
+  // ───────────────────────── Audio loading ─────────────────────────
+  async function loadCueAudio(c) {
+    if (c.type !== 'audio') return;
+    const key = bufKey(c);
+    if (!key) return;
+    if (engine.getBuffer(key)) {
+      const b = engine.getBuffer(key);
+      c.duration = b.duration;
+      return;
+    }
+    S.loading.add(c.id);
+    renderRow(c);
+    try {
+      let data;
+      if (c._blobKey) {
+        data = await S.blobs.get(c._blobKey).arrayBuffer();
+      } else if (fc.isDesktop) {
+        let p = c.file;
+        if (!(await fc.exists(p)) && c.relFile && S.showPath) {
+          const alt = await fc.resolveRel(S.showPath, c.relFile);
+          if (alt && (await fc.exists(alt))) {
+            c.file = p = alt;
+          }
+        }
+        if (!(await fc.exists(p))) throw Object.assign(new Error('missing'), { missing: true });
+        const u8 = await fc.readFile(p);
+        data = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
+      } else {
+        throw Object.assign(new Error('missing'), { missing: true });
+      }
+      const buf = await engine.decode(bufKey(c), data);
+      c.duration = buf.duration;
+      S.missing.delete(c.id);
+    } catch (e) {
+      if (e.missing) S.missing.add(c.id);
+      else {
+        S.missing.add(c.id);
+        toast(`Couldn’t read “${c.fileName || c.name}”: ${e.message}`, true, 6000);
+      }
+    } finally {
+      S.loading.delete(c.id);
+      renderRow(c);
+      if (c.id === S.selectedId) renderInspector();
+      updateStandby();
+    }
+  }
+
+  async function addAudioCues(items, { atEnd = false, select = true } = {}) {
+    // items: [{ path?, file?, name? }]
+    if (!items.length) return;
+    pushUndo(true);
+    let idx = atEnd || !S.selectedId ? cues().length : cueIndex(S.selectedId) + 1;
+    const created = [];
+    for (const it of items) {
+      const fileName = it.path ? baseName(it.path) : it.file.name;
+      const c = newAudioCue({ name: it.name || prettyTitle(fileName), fileName, file: it.path || null });
+      c.number = numberAt(idx);
+      if (!it.path && it.file) {
+        c._blobKey = 'blob:' + uid();
+        S.blobs.set(c._blobKey, it.file);
+      }
+      cues().splice(idx++, 0, c);
+      created.push(c);
+    }
+    if (!S.standbyId) S.standbyId = created[0].id;
+    if (select) S.selectedId = created[created.length - 1].id;
+    markDirty();
+    renderAll();
+    await Promise.all(created.map(loadCueAudio));
+    renderAll();
+  }
+
+  async function importAudio() {
+    if (fc.isDesktop) {
+      const paths = await fc.importAudioDialog();
+      addAudioCues(paths.map((p) => ({ path: p })));
+    } else {
+      $('filePicker').click();
+    }
+  }
+  $('filePicker').addEventListener('change', (e) => {
+    addAudioCues([...e.target.files].map((f) => ({ file: f })));
+    e.target.value = '';
+  });
+
+  // ───────────────────────── Playback / cueing ─────────────────────────
+  let lastGo = 0;
+
+  function trackTimer(fn, ms) {
+    const t = setTimeout(() => {
+      S.pending.delete(t);
+      fn();
+    }, ms);
+    S.pending.add(t);
+    return t;
+  }
+  function clearPending() {
+    S.pending.forEach(clearTimeout);
+    S.pending.clear();
+  }
+
+  async function fireCue(c, { preview = false, from = null, chain = true } = {}) {
+    if (!c) return;
+    await engine.resume();
+    const go = () => {
+      const inst = doFire(c, { preview, from });
+      if (!chain || preview) return;
+      const next = cues()[cueIndex(c.id) + 1];
+      if (!next) return;
+      if (c.follow === 'continue') {
+        fireCue(next);
+      } else if (c.follow === 'follow') {
+        if (c.type === 'audio') {
+          if (inst) inst.followNext = next.id;
+        } else {
+          trackTimer(() => fireCue(next), (c.fadeTime || 0) * 1000);
+        }
+      }
+    };
+    if (c.preWait > 0 && !preview) trackTimer(go, c.preWait * 1000);
+    else go();
+  }
+
+  function doFire(c, { preview, from }) {
+    if (c.type === 'audio') {
+      const key = bufKey(c);
+      if (!key || !engine.getBuffer(key)) {
+        toast(S.missing.has(c.id) ? `Cue ${c.number}: audio file is missing` : `Cue ${c.number}: still loading`, true);
+        return null;
+      }
+      const playing = engine.instancesOf(c.id);
+      if (playing.length && !preview && from == null) {
+        if (c.retrigger === 'toggle') {
+          engine.stopCue(c.id, Math.max(0.3, c.fadeOut || 0));
+          return null;
+        }
+        if (c.retrigger !== 'layer') engine.stopCue(c.id, 0.04);
+      } else if (playing.length && (preview || from != null)) {
+        engine.stopCue(c.id, 0.04);
+      }
+      return engine.play(c, key, { from, preview });
+    }
+    const target = cueById(c.target);
+    if (!target) {
+      toast(`Cue ${c.number} has no target`, true);
+      return null;
+    }
+    if (c.type === 'fade') engine.fadeCue(target.id, c.fadeTo, c.fadeTime || 0, c.stopAfter);
+    else if (c.type === 'stop') engine.stopCue(target.id, c.fadeTime || 0);
+    return null;
+  }
+
+  engine.on('end', (inst, natural) => {
+    if (natural && inst.followNext) {
+      const next = cueById(inst.followNext);
+      if (next) fireCue(next);
+    }
+  });
+
+  function go() {
+    if (document.body.classList.contains('modal-open')) return;
+    const now = performance.now();
+    if (now - lastGo < 250) return; // double-press protection
+    lastGo = now;
+    const c = cueById(S.standbyId);
+    if (!c) return;
+    const b = $('btnGo');
+    b.classList.add('flash');
+    setTimeout(() => b.classList.remove('flash'), 140);
+    fireCue(c);
+    if (S.show.settings.autoAdvance !== false) {
+      // Skip past any cues that will auto-continue/follow from this one
+      let i = cueIndex(c.id);
+      while (i < cues().length - 1 && cues()[i].follow !== 'none') i++;
+      const next = cues()[i + 1];
+      S.standbyId = next ? next.id : null;
+      if (next) S.selectedId = S.selectedId === c.id ? next.id : S.selectedId;
+      renderAll();
+      scrollToStandby();
+    }
+  }
+
+  let lastEsc = 0;
+  function fadeAll() {
+    const now = performance.now();
+    const fading = [...engine.instances.values()].some((i) => i.state === 'stopping');
+    clearPending();
+    if (fading || now - lastEsc < 600) {
+      engine.stopAll(0);
+      toast('Stopped');
+    } else {
+      engine.stopAll(S.show.settings.panicFade ?? 2);
+    }
+    lastEsc = now;
+  }
+  function stopAll() {
+    clearPending();
+    engine.stopAll(0);
+  }
+  function pauseAll() {
+    engine.pauseAll();
+  }
+
+  // ───────────────────────── Rendering: cue list ─────────────────────────
+  const body = $('cueBody');
+
+  function rowHtml(c) {
+    const len = cueLength(c);
+    const typeTag = `<span class="type-tag ${c.type}">${c.type.toUpperCase()}</span>`;
+    const sub =
+      c.type === 'audio'
+        ? esc(c.notes || c.fileName || '')
+        : esc(c.type === 'fade' ? `to ${fmtDb(c.fadeTo)}${c.stopAfter ? ' · then stop' : ''}` : 'stop');
+    const fades = c.type === 'audio' ? `${(c.fadeIn || 0).toFixed(1)} / ${(c.fadeOut || 0).toFixed(1)}${c.loop ? ' ⟲' : ''}` : '';
+    const follow = c.follow === 'continue' ? '<span class="follow-tag" title="Auto-continue">⇉</span>' : c.follow === 'follow' ? '<span class="follow-tag" title="Auto-follow">↧</span>' : '';
+    const pw = c.preWait > 0 ? `<span class="dim" title="Pre-wait"> +${c.preWait}s</span>` : '';
+    return `
+      <td class="c-sb"><span class="sb-arrow">▶</span></td>
+      <td class="c-num"><span class="cue-num">${esc(c.number)}</span></td>
+      <td class="c-name"><div class="cue-name-cell">
+        <span class="cue-color" style="background:${c.color || 'transparent'}"></span>
+        <div class="cue-texts"><span class="cue-name">${esc(cueLabel(c))}</span><span class="cue-sub">${sub}</span></div>
+      </div><div class="row-progress"></div></td>
+      <td class="c-type">${typeTag}</td>
+      <td class="c-key">${c.hotkey ? `<span class="key-tag">${esc(keyLabel(c.hotkey))}</span>` : ''}</td>
+      <td class="c-fades"><span class="fades">${fades}</span></td>
+      <td class="c-dur"><span class="dur">${len == null ? '—' : fmtTime(len, 1)}</span>${pw}</td>
+      <td class="c-follow">${follow}</td>
+      <td class="c-act"><button class="row-btn" data-act="play" title="Preview">▶</button><button class="row-btn" data-act="stop" title="Stop">■</button></td>`;
+  }
+
+  function rowClass(c) {
+    return [
+      c.id === S.selectedId && 'selected',
+      c.id === S.standbyId && 'sb-row',
+      S.missing.has(c.id) && 'missing',
+      S.loading.has(c.id) && 'loading',
+    ]
+      .filter(Boolean)
+      .join(' ');
+  }
+
+  function renderList() {
+    body.innerHTML = '';
+    for (const c of cues()) {
+      const tr = document.createElement('tr');
+      tr.dataset.id = c.id;
+      tr.className = rowClass(c);
+      tr.draggable = !document.body.classList.contains('show-mode');
+      tr.innerHTML = rowHtml(c);
+      body.appendChild(tr);
+    }
+    $('emptyState').hidden = cues().length > 0;
+  }
+
+  function renderRow(c) {
+    const tr = body.querySelector(`tr[data-id="${c.id}"]`);
+    if (!tr) return;
+    tr.className = rowClass(c);
+    tr.innerHTML = rowHtml(c);
+  }
+
+  function updateStandby() {
+    let c = cueById(S.standbyId);
+    if (!c && cues().length && S.standbyId === undefined) c = cues()[0];
+    $('standbyNum').textContent = c ? c.number : '—';
+    $('standbyName').textContent = c ? cueLabel(c) : cues().length ? 'End of show' : 'No cues yet — import audio to get started';
+    $('standbyNotes').textContent = c ? c.notes || '' : '';
+    $('btnGo').disabled = !c;
+  }
+
+  function scrollToStandby() {
+    const tr = body.querySelector('tr.sb-row');
+    if (tr) tr.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  function renderAll() {
+    renderList();
+    updateStandby();
+    renderInspector();
+    renderActive();
+    $('showName').value = S.show.name;
+  }
+
+  body.addEventListener('click', (e) => {
+    const tr = e.target.closest('tr');
+    if (!tr) return;
+    const c = cueById(tr.dataset.id);
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'play') return fireCue(c, { preview: true });
+    if (act === 'stop') return engine.stopCue(c.id, 0.05);
+    S.selectedId = c.id;
+    if (e.detail === 1) {
+      body.querySelectorAll('tr').forEach((r) => (r.className = rowClass(cueById(r.dataset.id))));
+      renderInspector();
+    }
+  });
+  body.addEventListener('dblclick', (e) => {
+    const tr = e.target.closest('tr');
+    if (!tr || e.target.closest('[data-act]')) return;
+    S.standbyId = tr.dataset.id;
+    renderList();
+    updateStandby();
+  });
+
+  // Reorder by drag
+  let dragId = null;
+  body.addEventListener('dragstart', (e) => {
+    const tr = e.target.closest('tr');
+    if (!tr) return;
+    dragId = tr.dataset.id;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/x-fc-cue', dragId);
+  });
+  body.addEventListener('dragover', (e) => {
+    if (!dragId) return;
+    e.preventDefault();
+    const tr = e.target.closest('tr');
+    body.querySelectorAll('.drag-over-top,.drag-over-bot').forEach((r) => r.classList.remove('drag-over-top', 'drag-over-bot'));
+    if (!tr) return;
+    const r = tr.getBoundingClientRect();
+    tr.classList.add(e.clientY < r.top + r.height / 2 ? 'drag-over-top' : 'drag-over-bot');
+  });
+  body.addEventListener('drop', (e) => {
+    if (!dragId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const tr = e.target.closest('tr');
+    const from = cueIndex(dragId);
+    if (tr && from >= 0 && tr.dataset.id !== dragId) {
+      pushUndo(true);
+      const r = tr.getBoundingClientRect();
+      const [c] = cues().splice(from, 1);
+      let to = cueIndex(tr.dataset.id);
+      if (e.clientY >= r.top + r.height / 2) to++;
+      cues().splice(to, 0, c);
+      markDirty();
+    }
+    dragId = null;
+    renderList();
+  });
+  body.addEventListener('dragend', () => {
+    dragId = null;
+    body.querySelectorAll('.drag-over-top,.drag-over-bot').forEach((r) => r.classList.remove('drag-over-top', 'drag-over-bot'));
+  });
+
+  // Drop audio files from Finder/Explorer
+  const wrap = $('cuelistWrap');
+  let dragDepth = 0;
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  window.addEventListener('dragenter', (e) => {
+    if (!hasFiles(e)) return;
+    dragDepth++;
+    wrap.classList.add('dragging');
+  });
+  window.addEventListener('dragleave', (e) => {
+    if (!hasFiles(e)) return;
+    if (--dragDepth <= 0) wrap.classList.remove('dragging');
+  });
+  window.addEventListener('dragover', (e) => {
+    if (hasFiles(e)) e.preventDefault();
+  });
+  window.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth = 0;
+    wrap.classList.remove('dragging');
+    if (document.body.classList.contains('show-mode')) return toast('Turn off Show Mode to add cues');
+    const files = [...e.dataTransfer.files].filter((f) => /^(audio|video)\//.test(f.type) || /\.(wav|mp3|m4a|aac|aiff?|flac|ogg|opus|webm|mp4)$/i.test(f.name));
+    const showFile = [...e.dataTransfer.files].find((f) => /\.fcshow$/i.test(f.name));
+    if (showFile && fc.isDesktop) return openShowPath(fc.pathForFile(showFile));
+    if (!files.length) return toast('Those aren’t audio files', true);
+    addAudioCues(
+      files.map((f) => {
+        const p = fc.isDesktop ? fc.pathForFile(f) : null;
+        return p ? { path: p } : { file: f };
+      })
+    );
+  });
+
+  // ───────────────────────── Active (now playing) panel ─────────────────────────
+  function renderActive() {
+    const list = $('activeList');
+    const insts = [...engine.instances.values()];
+    $('activeCount').textContent = insts.length;
+    $('btnPause').classList.toggle('active', engine.anyPaused());
+    if (!insts.length) {
+      list.innerHTML = '<div class="active-empty">Silence.</div>';
+      return;
+    }
+    list.innerHTML = insts
+      .map((i) => {
+        const c = cueById(i.cueId) || i.cue;
+        return `<div class="act" data-inst="${i.id}" style="--c:${c.color || 'var(--green)'}">
+          <div class="act-top">
+            <span class="act-num">${esc(c.number)}</span>
+            <span class="act-name">${esc(cueLabel(c))}</span>
+            <div class="act-btns">
+              <button class="row-btn" data-a="pause" title="Pause / resume">${i.state === 'paused' ? '▶' : '❚❚'}</button>
+              <button class="row-btn" data-a="fade" title="Fade out">◢</button>
+              <button class="row-btn" data-a="stop" title="Stop now">■</button>
+            </div>
+          </div>
+          <div class="act-bar"><div class="act-fill"></div></div>
+          <div class="act-times"><span class="act-el">00:00.0</span><span class="act-rem">-00:00.0</span></div>
+          <div class="act-vol"><input type="range" min="-60" max="12" step="0.5" value="${c.volume ?? 0}" data-a="vol" /><span>${fmtDb(c.volume ?? 0)}</span></div>
+        </div>`;
+      })
+      .join('');
+  }
+
+  $('activeList').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-a]')?.dataset.a;
+    const card = e.target.closest('.act');
+    if (!a || !card) return;
+    const inst = engine.instances.get(Number(card.dataset.inst));
+    if (!inst) return;
+    if (a === 'pause') {
+      inst.state === 'paused' ? inst.resume() : inst.pause();
+      renderActive();
+    } else if (a === 'fade') inst.stop(Math.max(1, inst.cue.fadeOut || 0, S.show.settings.panicFade || 2));
+    else if (a === 'stop') inst.stop(0);
+  });
+  $('activeList').addEventListener('input', (e) => {
+    if (e.target.dataset.a !== 'vol') return;
+    const card = e.target.closest('.act');
+    const inst = engine.instances.get(Number(card.dataset.inst));
+    const c = inst && cueById(inst.cueId);
+    if (!c) return;
+    pushUndo();
+    c.volume = Number(e.target.value);
+    e.target.nextElementSibling.textContent = fmtDb(c.volume);
+    engine.updateCue(c);
+    markDirty();
+    if (c.id === S.selectedId) syncInspectorValues();
+  });
+  engine.on('change', () => {
+    renderActive();
+    // refresh play-state in rows
+  });
+
+  // ───────────────────────── Inspector ─────────────────────────
+  const sel = () => cueById(S.selectedId);
+
+  function setTab(name) {
+    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
+    document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === name));
+    if (name === 'eq') drawEq();
+  }
+  document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => setTab(t.dataset.tab)));
+
+  // Colour swatches
+  $('swatches').innerHTML = COLORS.map((c) => `<span class="swatch" data-color="${c}" style="background:${c || 'repeating-linear-gradient(45deg,#333 0 4px,#222 4px 8px)'}"></span>`).join('');
+  $('swatches').addEventListener('click', (e) => {
+    const s = e.target.closest('.swatch');
+    const c = sel();
+    if (!s || !c) return;
+    pushUndo(true);
+    c.color = s.dataset.color;
+    edited(c);
+    syncInspectorValues();
+  });
+
+  function renderInspector() {
+    const c = sel();
+    $('inspEmpty').hidden = !!c;
+    $('inspBody').hidden = !c;
+    if (!c) return;
+    const isAudio = c.type === 'audio';
+    $('waveCol').hidden = !isAudio;
+    document.querySelector('.insp-grid').style.gridTemplateColumns = isAudio ? '' : '1fr';
+    document.querySelector('.tabs').hidden = !isAudio;
+    $('btnReveal').hidden = !isAudio || !fc.isDesktop;
+    $('btnPreview').textContent = isAudio ? '▶ Preview' : '▶ Run';
+    if (isAudio) {
+      const active = document.querySelector('.tab.active')?.dataset.tab;
+      setTab(['level', 'eq', 'trigger'].includes(active) ? active : 'level');
+    } else {
+      document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === 'fade'));
+      document.querySelectorAll('.fade-only').forEach((el) => (el.hidden = c.type !== 'fade'));
+      $('inTarget').innerHTML =
+        '<option value="">— choose a cue —</option>' +
+        cues()
+          .filter((x) => x.type === 'audio')
+          .map((x) => `<option value="${x.id}">${esc(x.number)} · ${esc(cueLabel(x))}</option>`)
+          .join('');
+    }
+    syncInspectorValues();
+    waveDirty = true;
+  }
+
+  function syncInspectorValues() {
+    const c = sel();
+    if (!c) return;
+    const setV = (id, v) => {
+      const el = $(id);
+      if (document.activeElement !== el) el.value = v;
+    };
+    setV('inNumber', c.number);
+    setV('inName', c.type === 'audio' ? c.name : c.name || '');
+    $('inName').placeholder = cueLabel(c);
+    $('inspColorDot').style.background = c.color || '#444';
+    document.querySelectorAll('.swatch').forEach((s) => s.classList.toggle('on', s.dataset.color === (c.color || '')));
+    if (c.type === 'audio') {
+      setV('inIn', fmtTime(c.inPoint || 0));
+      setV('inOut', fmtTime(c.outPoint || c.duration || 0));
+      setV('inFadeIn', c.fadeIn || 0);
+      setV('inFadeOut', c.fadeOut || 0);
+      $('inLoop').checked = !!c.loop;
+      setV('inVol', c.volume ?? 0);
+      $('inVolVal').textContent = fmtDb(c.volume ?? 0);
+      setV('inPan', c.pan ?? 0);
+      $('inPanVal').textContent = fmtPan(c.pan ?? 0);
+      setV('inNotes', c.notes || '');
+      setV('inPreWait', c.preWait || 0);
+      $('inFollow').value = c.follow || 'none';
+      $('inHotkey').value = keyLabel(c.hotkey);
+      $('inRetrig').value = c.retrigger || 'restart';
+      syncEq(c);
+    } else {
+      $('inTarget').value = c.target || '';
+      setV('inFadeTo', c.fadeTo ?? MIN_DB);
+      $('inFadeToVal').textContent = fmtDb(c.fadeTo ?? MIN_DB);
+      setV('inFadeTime', c.fadeTime || 0);
+      $('inStopAfter').checked = !!c.stopAfter;
+      setV('inPreWait2', c.preWait || 0);
+      $('inFollow2').value = c.follow || 'none';
+    }
+  }
+
+  // Generic edit commit
+  function edited(c, { live = true } = {}) {
+    if (live) engine.updateCue(c);
+    markDirty();
+    renderRow(c);
+    if (c.id === S.standbyId) updateStandby();
+    waveDirty = true;
+  }
+
+  function bind(id, ev, fn) {
+    $(id).addEventListener(ev, (e) => {
+      const c = sel();
+      if (!c) return;
+      pushUndo();
+      fn(c, e.target);
+      edited(c);
+    });
+  }
+
+  bind('inNumber', 'input', (c, el) => (c.number = el.value));
+  bind('inName', 'input', (c, el) => (c.name = el.value));
+  bind('inNotes', 'input', (c, el) => (c.notes = el.value));
+  bind('inVol', 'input', (c, el) => {
+    c.volume = Number(el.value);
+    $('inVolVal').textContent = fmtDb(c.volume);
+  });
+  bind('inPan', 'input', (c, el) => {
+    c.pan = Math.abs(Number(el.value)) < 0.03 ? 0 : Number(el.value);
+    $('inPanVal').textContent = fmtPan(c.pan);
+  });
+  bind('inFadeIn', 'input', (c, el) => (c.fadeIn = Math.max(0, Number(el.value) || 0)));
+  bind('inFadeOut', 'input', (c, el) => (c.fadeOut = Math.max(0, Number(el.value) || 0)));
+  bind('inLoop', 'change', (c, el) => (c.loop = el.checked));
+  bind('inPreWait', 'input', (c, el) => (c.preWait = Math.max(0, Number(el.value) || 0)));
+  bind('inFollow', 'change', (c, el) => (c.follow = el.value));
+  bind('inRetrig', 'change', (c, el) => (c.retrigger = el.value));
+  bind('inTarget', 'change', (c, el) => (c.target = el.value));
+  bind('inFadeTo', 'input', (c, el) => {
+    c.fadeTo = Number(el.value);
+    $('inFadeToVal').textContent = fmtDb(c.fadeTo);
+  });
+  bind('inFadeTime', 'input', (c, el) => (c.fadeTime = Math.max(0, Number(el.value) || 0)));
+  bind('inStopAfter', 'change', (c, el) => (c.stopAfter = el.checked));
+  bind('inPreWait2', 'input', (c, el) => (c.preWait = Math.max(0, Number(el.value) || 0)));
+  bind('inFollow2', 'change', (c, el) => (c.follow = el.value));
+
+  function commitTime(id, field) {
+    $(id).addEventListener('change', (e) => {
+      const c = sel();
+      if (!c) return;
+      const t = parseTime(e.target.value);
+      if (t == null) return syncInspectorValues();
+      pushUndo(true);
+      if (field === 'inPoint') c.inPoint = clamp(t, 0, (c.outPoint || c.duration) - 0.05);
+      else c.outPoint = clamp(t, (c.inPoint || 0) + 0.05, c.duration || t);
+      edited(c);
+      syncInspectorValues();
+    });
+  }
+  commitTime('inIn', 'inPoint');
+  commitTime('inOut', 'outPoint');
+
+  $('btnResetTrim').addEventListener('click', () => {
+    const c = sel();
+    if (!c) return;
+    pushUndo(true);
+    Object.assign(c, { inPoint: 0, outPoint: null, fadeIn: 0, fadeOut: 0 });
+    edited(c);
+    syncInspectorValues();
+  });
+
+  // Double-click a slider to reset
+  const resets = { inVol: 0, inPan: 0, masterVol: 0, inFadeTo: MIN_DB, eqLowG: 0, eqMidG: 0, eqHighG: 0, eqMidQ: 1 };
+  Object.entries(resets).forEach(([id, v]) => {
+    $(id).addEventListener('dblclick', () => {
+      $(id).value = v;
+      $(id).dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  });
+
+  // Hotkey capture
+  let listeningKey = false;
+  $('inHotkey').addEventListener('click', () => {
+    listeningKey = true;
+    $('inHotkey').classList.add('listening');
+    $('inHotkey').value = 'Press a key…';
+  });
+  $('inHotkey').addEventListener('blur', () => {
+    listeningKey = false;
+    $('inHotkey').classList.remove('listening');
+    syncInspectorValues();
+  });
+  $('btnClearKey').addEventListener('click', () => {
+    const c = sel();
+    if (!c) return;
+    pushUndo(true);
+    c.hotkey = '';
+    edited(c);
+    syncInspectorValues();
+  });
+
+  $('btnPreview').addEventListener('click', () => fireCue(sel(), { preview: sel()?.type === 'audio' }));
+  $('btnStopCue').addEventListener('click', () => {
+    const c = sel();
+    if (!c) return;
+    engine.stopCue(c.type === 'audio' ? c.id : c.target, 0.05);
+  });
+  $('btnReveal').addEventListener('click', () => sel()?.file && fc.reveal(sel().file));
+
+  // ───────────────────────── EQ ─────────────────────────
+  const EQR = {
+    hpf: [20, 1000],
+    low: [40, 600],
+    mid: [150, 8000],
+    high: [1500, 16000],
+    lpf: [1000, 20000],
+  };
+  const EQ_PRESETS = {
+    phone: { on: true, hpf: { on: true, freq: 400 }, low: { freq: 200, gain: -6 }, mid: { freq: 1500, gain: 6, q: 1.2 }, high: { freq: 3000, gain: -6 }, lpf: { on: true, freq: 3400 } },
+    radio: { on: true, hpf: { on: true, freq: 250 }, low: { freq: 150, gain: -3 }, mid: { freq: 1200, gain: 4, q: 0.8 }, high: { freq: 4000, gain: -4 }, lpf: { on: true, freq: 5000 } },
+    distant: { on: true, hpf: { on: true, freq: 100 }, low: { freq: 120, gain: -3 }, mid: { freq: 1000, gain: 0, q: 1 }, high: { freq: 4000, gain: -8 }, lpf: { on: true, freq: 2500 } },
+    warm: { on: true, hpf: { on: false, freq: 40 }, low: { freq: 150, gain: 3 }, mid: { freq: 1000, gain: 0, q: 1 }, high: { freq: 7000, gain: -2.5 }, lpf: { on: false, freq: 16000 } },
+    bright: { on: true, hpf: { on: false, freq: 40 }, low: { freq: 120, gain: -1 }, mid: { freq: 1000, gain: 0, q: 1 }, high: { freq: 6000, gain: 4 }, lpf: { on: false, freq: 16000 } },
+    voice: { on: true, hpf: { on: true, freq: 100 }, low: { freq: 200, gain: -3 }, mid: { freq: 3000, gain: 3, q: 1 }, high: { freq: 8000, gain: 1 }, lpf: { on: false, freq: 16000 } },
+    rumble: { on: true, hpf: { on: true, freq: 80 }, low: { freq: 120, gain: 0 }, mid: { freq: 1000, gain: 0, q: 1 }, high: { freq: 8000, gain: 0 }, lpf: { on: false, freq: 16000 } },
+  };
+
+  function syncEq(c) {
+    const e = c.eq || (c.eq = defaultEq());
+    $('eqOn').checked = e.on !== false;
+    $('inspector').classList.toggle('disabled-eq', e.on === false);
+    $('eqHpfOn').checked = e.hpf.on;
+    $('eqLpfOn').checked = e.lpf.on;
+    const setF = (id, f, [lo, hi]) => {
+      $(id).value = logUnmap(f, lo, hi);
+      $(id + 'V').textContent = fmtHz(f);
+    };
+    setF('eqHpfF', e.hpf.freq, EQR.hpf);
+    setF('eqLowF', e.low.freq, EQR.low);
+    setF('eqMidF', e.mid.freq, EQR.mid);
+    setF('eqHighF', e.high.freq, EQR.high);
+    setF('eqLpfF', e.lpf.freq, EQR.lpf);
+    const setG = (id, g) => {
+      $(id).value = g;
+      $(id + 'V').textContent = `${g > 0 ? '+' : ''}${g.toFixed(1)} dB`;
+    };
+    setG('eqLowG', e.low.gain);
+    setG('eqMidG', e.mid.gain);
+    setG('eqHighG', e.high.gain);
+    $('eqMidQ').value = e.mid.q;
+    $('eqMidQV').textContent = `Q ${Number(e.mid.q).toFixed(1)}`;
+    drawEq();
+  }
+
+  function eqBind(id, ev, fn) {
+    $(id).addEventListener(ev, (evt) => {
+      const c = sel();
+      if (!c || c.type !== 'audio') return;
+      pushUndo();
+      if (!c.eq) c.eq = defaultEq();
+      fn(c.eq, evt.target);
+      // Touching a band turns EQ back on
+      if (id !== 'eqOn') c.eq.on = true;
+      edited(c);
+      syncEq(c);
+    });
+  }
+  eqBind('eqOn', 'change', (e, el) => (e.on = el.checked));
+  eqBind('eqHpfOn', 'change', (e, el) => (e.hpf.on = el.checked));
+  eqBind('eqLpfOn', 'change', (e, el) => (e.lpf.on = el.checked));
+  eqBind('eqHpfF', 'input', (e, el) => {
+    e.hpf.freq = logMap(+el.value, ...EQR.hpf);
+    e.hpf.on = true;
+  });
+  eqBind('eqLpfF', 'input', (e, el) => {
+    e.lpf.freq = logMap(+el.value, ...EQR.lpf);
+    e.lpf.on = true;
+  });
+  eqBind('eqLowF', 'input', (e, el) => (e.low.freq = logMap(+el.value, ...EQR.low)));
+  eqBind('eqMidF', 'input', (e, el) => (e.mid.freq = logMap(+el.value, ...EQR.mid)));
+  eqBind('eqHighF', 'input', (e, el) => (e.high.freq = logMap(+el.value, ...EQR.high)));
+  eqBind('eqLowG', 'input', (e, el) => (e.low.gain = +el.value));
+  eqBind('eqMidG', 'input', (e, el) => (e.mid.gain = +el.value));
+  eqBind('eqHighG', 'input', (e, el) => (e.high.gain = +el.value));
+  eqBind('eqMidQ', 'input', (e, el) => (e.mid.q = +el.value));
+
+  $('btnEqFlat').addEventListener('click', () => {
+    const c = sel();
+    if (!c) return;
+    pushUndo(true);
+    c.eq = defaultEq();
+    edited(c);
+    syncEq(c);
+  });
+  $('eqPreset').addEventListener('change', (e) => {
+    const c = sel();
+    const p = EQ_PRESETS[e.target.value];
+    e.target.value = '';
+    if (!c || !p) return;
+    pushUndo(true);
+    c.eq = JSON.parse(JSON.stringify(p));
+    edited(c);
+    syncEq(c);
+  });
+
+  const EQ_FREQS = (() => {
+    const n = 256;
+    const f = new Float32Array(n);
+    for (let i = 0; i < n; i++) f[i] = 20 * Math.pow(1000, i / (n - 1));
+    return f;
+  })();
+
+  function drawEq() {
+    const c = sel();
+    const cv = $('eqCurve');
+    if (!c || c.type !== 'audio' || !cv.offsetWidth) return;
+    const dpr = window.devicePixelRatio || 1;
+    const W = (cv.width = cv.offsetWidth * dpr);
+    const H = (cv.height = cv.offsetHeight * dpr);
+    const g = cv.getContext('2d');
+    g.clearRect(0, 0, W, H);
+    const yFor = (db) => H / 2 - (db / 24) * (H / 2 - 4 * dpr);
+    // grid
+    g.strokeStyle = '#222';
+    g.lineWidth = 1;
+    for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) {
+      const x = (Math.log(f / 20) / Math.log(1000)) * W;
+      g.beginPath();
+      g.moveTo(x, 0);
+      g.lineTo(x, H);
+      g.stroke();
+    }
+    for (const db of [-12, 0, 12]) {
+      g.strokeStyle = db === 0 ? '#333' : '#1f1f1f';
+      g.beginPath();
+      g.moveTo(0, yFor(db));
+      g.lineTo(W, yFor(db));
+      g.stroke();
+    }
+    g.fillStyle = '#555';
+    g.font = `${9 * dpr}px ui-monospace, monospace`;
+    [
+      [100, '100'],
+      [1000, '1k'],
+      [10000, '10k'],
+    ].forEach(([f, l]) => g.fillText(l, (Math.log(f / 20) / Math.log(1000)) * W + 3 * dpr, H - 3 * dpr));
+    const mag = engine.eqResponse(c.eq, EQ_FREQS);
+    const on = c.eq?.on !== false;
+    g.beginPath();
+    for (let i = 0; i < mag.length; i++) {
+      const x = (i / (mag.length - 1)) * W;
+      const db = clamp(20 * Math.log10(Math.max(mag[i], 1e-5)), -24, 24);
+      i ? g.lineTo(x, yFor(db)) : g.moveTo(x, yFor(db));
+    }
+    g.strokeStyle = on ? '#cf8035' : '#666';
+    g.lineWidth = 2 * dpr;
+    g.stroke();
+    g.lineTo(W, yFor(0));
+    g.lineTo(0, yFor(0));
+    g.closePath();
+    g.fillStyle = on ? 'rgba(207,128,53,.12)' : 'rgba(120,120,120,.08)';
+    g.fill();
+  }
+
+  // ───────────────────────── Waveform editor ─────────────────────────
+  const wave = $('wave');
+  let waveDirty = true;
+  let waveBase = null; // offscreen canvas
+  let waveBaseKey = '';
+  let waveDrag = null;
+
+  function waveGeom() {
+    const c = sel();
+    const dpr = window.devicePixelRatio || 1;
+    const W = wave.offsetWidth * dpr;
+    const H = wave.offsetHeight * dpr;
+    const dur = c?.duration || 0;
+    return { c, dpr, W, H, dur, x: (t) => (dur ? (t / dur) * W : 0), t: (x) => (dur ? clamp((x / W) * dur, 0, dur) : 0) };
+  }
+
+  function drawWave() {
+    const { c, dpr, W, H, dur, x } = waveGeom();
+    if (!c || c.type !== 'audio' || !W || !H) return;
+    if (wave.width !== W || wave.height !== H) {
+      wave.width = W;
+      wave.height = H;
+    }
+    const g = wave.getContext('2d');
+    g.clearRect(0, 0, W, H);
+    const buf = engine.getBuffer(bufKey(c));
+    if (!buf) {
+      g.fillStyle = '#666';
+      g.font = `${12 * dpr}px -apple-system, sans-serif`;
+      g.fillText(S.missing.has(c.id) ? 'Audio file missing — click File… or re-import' : 'Loading audio…', 14 * dpr, H / 2);
+      return;
+    }
+    // Base waveform cached per buffer + size
+    const key = `${bufKey(c)}|${W}|${H}`;
+    if (waveBaseKey !== key) {
+      waveBase = document.createElement('canvas');
+      waveBase.width = W;
+      waveBase.height = H;
+      const bg = waveBase.getContext('2d');
+      const p = engine.getPeaks(buf);
+      const mid = H / 2;
+      bg.fillStyle = '#7a7a7a';
+      for (let px = 0; px < W; px++) {
+        const b0 = Math.floor((px / W) * p.n);
+        const b1 = Math.max(b0 + 1, Math.floor(((px + 1) / W) * p.n));
+        let lo = 1,
+          hi = -1;
+        for (let b = b0; b < b1 && b < p.n; b++) {
+          if (p.min[b] < lo) lo = p.min[b];
+          if (p.max[b] > hi) hi = p.max[b];
+        }
+        if (hi < lo) continue;
+        const y0 = mid - hi * (mid - 4 * dpr);
+        const y1 = mid - lo * (mid - 4 * dpr);
+        bg.fillRect(px, y0, 1, Math.max(1, y1 - y0));
+      }
+      waveBaseKey = key;
+    }
+    g.drawImage(waveBase, 0, 0);
+
+    const inP = c.inPoint || 0;
+    const outP = c.outPoint && c.outPoint > inP ? Math.min(c.outPoint, dur) : dur;
+    const xi = x(inP),
+      xo = x(outP);
+
+    // Tint the active region
+    g.globalCompositeOperation = 'source-atop';
+    g.fillStyle = c.color || '#cf8035';
+    g.globalAlpha = 0.75;
+    g.fillRect(xi, 0, xo - xi, H);
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+    // Dim outside
+    g.fillStyle = 'rgba(0,0,0,.55)';
+    g.fillRect(0, 0, xi, H);
+    g.fillRect(xo, 0, W - xo, H);
+
+    // Fade envelopes
+    const fi = Math.min(c.fadeIn || 0, outP - inP);
+    const fo = Math.min(c.fadeOut || 0, outP - inP);
+    const top = 14 * dpr;
+    g.strokeStyle = '#fff';
+    g.lineWidth = 1.5 * dpr;
+    g.beginPath();
+    g.moveTo(xi, H);
+    if (fi > 0) {
+      for (let k = 0; k <= 20; k++) {
+        const tt = k / 20;
+        g.lineTo(xi + (x(inP + fi) - xi) * tt, H - (H - top) * Math.sin((tt * Math.PI) / 2));
+      }
+    } else g.lineTo(xi, top);
+    g.lineTo(x(outP - fo), top);
+    if (fo > 0) {
+      for (let k = 0; k <= 20; k++) {
+        const tt = k / 20;
+        g.lineTo(x(outP - fo) + (xo - x(outP - fo)) * tt, top + (H - top) * (1 - Math.cos((tt * Math.PI) / 2)));
+      }
+    } else g.lineTo(xo, H);
+    g.stroke();
+
+    // Fade handles
+    const handle = (hx, col) => {
+      g.fillStyle = col;
+      g.fillRect(hx - 5 * dpr, top - 5 * dpr, 10 * dpr, 10 * dpr);
+    };
+    handle(x(inP + fi), '#fff');
+    handle(x(outP - fo), '#fff');
+
+    // In/Out markers
+    const marker = (mx, col, label, alignRight) => {
+      g.fillStyle = col;
+      g.fillRect(mx - 1 * dpr, 0, 2 * dpr, H);
+      g.beginPath();
+      const by = H;
+      if (alignRight) {
+        g.moveTo(mx, by);
+        g.lineTo(mx - 12 * dpr, by);
+        g.lineTo(mx, by - 12 * dpr);
+      } else {
+        g.moveTo(mx, by);
+        g.lineTo(mx + 12 * dpr, by);
+        g.lineTo(mx, by - 12 * dpr);
+      }
+      g.fill();
+      g.font = `bold ${9 * dpr}px -apple-system, sans-serif`;
+      g.fillText(label, alignRight ? mx - 26 * dpr : mx + 5 * dpr, 10 * dpr);
+    };
+    marker(xi, '#4cc27a', 'IN', false);
+    marker(xo, '#e0524a', 'OUT', true);
+
+    // Playheads
+    for (const inst of engine.instancesOf(c.id)) {
+      const px = x(inst.position());
+      g.fillStyle = inst.state === 'paused' ? '#e5b33c' : '#ffffff';
+      g.fillRect(px - 1 * dpr, 0, 2 * dpr, H);
+    }
+  }
+
+  function waveHit(ex, ey) {
+    const { c, dpr, dur, x } = waveGeom();
+    if (!c || !dur) return null;
+    const r = wave.getBoundingClientRect();
+    const px = (ex - r.left) * dpr;
+    const py = (ey - r.top) * dpr;
+    const inP = c.inPoint || 0;
+    const outP = c.outPoint && c.outPoint > inP ? Math.min(c.outPoint, dur) : dur;
+    const near = (hx) => Math.abs(px - hx) < 8 * dpr;
+    if (py < 28 * dpr) {
+      if (near(x(inP + Math.min(c.fadeIn || 0, outP - inP)))) return 'fadeIn';
+      if (near(x(outP - Math.min(c.fadeOut || 0, outP - inP)))) return 'fadeOut';
+    }
+    if (near(x(inP))) return 'in';
+    if (near(x(outP))) return 'out';
+    return null;
+  }
+
+  wave.addEventListener('mousemove', (e) => {
+    if (waveDrag) return;
+    const h = waveHit(e.clientX, e.clientY);
+    wave.style.cursor = h ? 'ew-resize' : 'crosshair';
+  });
+  wave.addEventListener('mousedown', (e) => {
+    if (document.body.classList.contains('show-mode')) return;
+    const h = waveHit(e.clientX, e.clientY);
+    if (!h) return;
+    pushUndo(true);
+    waveDrag = h;
+    e.preventDefault();
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!waveDrag) return;
+    const { c, dpr, dur, t } = waveGeom();
+    if (!c) return;
+    const r = wave.getBoundingClientRect();
+    const tm = t((e.clientX - r.left) * dpr);
+    const inP = c.inPoint || 0;
+    const outP = c.outPoint && c.outPoint > inP ? Math.min(c.outPoint, dur) : dur;
+    if (waveDrag === 'in') c.inPoint = clamp(tm, 0, outP - 0.05);
+    else if (waveDrag === 'out') c.outPoint = clamp(tm, inP + 0.05, dur);
+    else if (waveDrag === 'fadeIn') c.fadeIn = Math.round(clamp(tm - inP, 0, outP - inP - (c.fadeOut || 0)) * 10) / 10;
+    else if (waveDrag === 'fadeOut') c.fadeOut = Math.round(clamp(outP - tm, 0, outP - inP - (c.fadeIn || 0)) * 10) / 10;
+    edited(c);
+    syncInspectorValues();
+  });
+  window.addEventListener('mouseup', () => (waveDrag = null));
+  wave.addEventListener('dblclick', (e) => {
+    const { c, dpr, t } = waveGeom();
+    if (!c) return;
+    const r = wave.getBoundingClientRect();
+    fireCue(c, { preview: true, from: t((e.clientX - r.left) * dpr) });
+  });
+
+  // ───────────────────────── Cue commands ─────────────────────────
+  function addControlCue(type) {
+    const target = sel();
+    if (!target || target.type !== 'audio') {
+      toast(`Select the audio cue you want to ${type} first`);
+      return;
+    }
+    pushUndo(true);
+    const c = newControlCue(type, target);
+    // Place after the currently selected cue
+    const at = cueIndex(target.id) + 1;
+    c.number = numberAt(at);
+    cues().splice(at, 0, c);
+    S.selectedId = c.id;
+    markDirty();
+    renderAll();
+  }
+
+  function duplicate() {
+    const c = sel();
+    if (!c) return;
+    pushUndo(true);
+    const copy = JSON.parse(JSON.stringify(c));
+    copy.id = uid();
+    copy.hotkey = '';
+    copy._blobKey = c._blobKey;
+    const at = cueIndex(c.id) + 1;
+    copy.number = numberAt(at);
+    cues().splice(at, 0, copy);
+    S.selectedId = copy.id;
+    markDirty();
+    renderAll();
+  }
+
+  function del() {
+    const c = sel();
+    if (!c) return;
+    pushUndo(true);
+    engine.stopCue(c.id, 0.05);
+    const i = cueIndex(c.id);
+    cues().splice(i, 1);
+    const neighbour = cues()[i] || cues()[i - 1];
+    if (S.standbyId === c.id) S.standbyId = neighbour?.id || null;
+    S.selectedId = neighbour?.id || null;
+    markDirty();
+    renderAll();
+  }
+
+  function renumber() {
+    if (!cues().length) return;
+    pushUndo(true);
+    cues().forEach((c, i) => (c.number = String(i + 1)));
+    markDirty();
+    renderAll();
+  }
+
+  function moveStandby(dir) {
+    if (!cues().length) return;
+    let i = cueIndex(S.standbyId);
+    if (i < 0) i = dir > 0 ? -1 : cues().length;
+    i = clamp(i + dir, 0, cues().length - 1);
+    S.standbyId = cues()[i].id;
+    S.selectedId = S.standbyId;
+    renderList();
+    updateStandby();
+    renderInspector();
+    scrollToStandby();
+  }
+
+  // ───────────────────────── Show files ─────────────────────────
+  function loadShowData(data, path, { dirty = false, standby = null } = {}) {
+    if (!data || !Array.isArray(data.cues)) throw new Error('Not an FC Theatre show file');
+    stopAll();
+    const def = newShow();
+    S.show = { ...def, ...data, settings: { ...def.settings, ...(data.settings || {}) } };
+    S.show.cues.forEach((c) => {
+      if (c.type === 'audio' && !c.eq) c.eq = defaultEq();
+    });
+    S.showPath = path || null;
+    S.undo = [];
+    S.missing.clear();
+    S.standbyId = standby && cueById(standby) ? standby : cues()[0]?.id || null;
+    S.selectedId = S.standbyId;
+    applySettings();
+    dirty ? markDirty() : markClean();
+    renderAll();
+    cues().forEach(loadCueAudio);
+  }
+
+  async function openShow() {
+    if (!fc.isDesktop) return toast('Opening shows needs the desktop app');
+    if (S.dirty && !confirm('You have unsaved changes. Open another show anyway?')) return;
+    try {
+      const r = await fc.openShow();
+      if (r) loadShowData(r.data, r.path);
+    } catch (e) {
+      toast('Couldn’t open show: ' + e.message, true, 6000);
+    }
+  }
+  async function openShowPath(p) {
+    if (!p) return;
+    if (S.dirty && !confirm('You have unsaved changes. Open another show anyway?')) return;
+    try {
+      const r = await fc.openShowPath(p);
+      loadShowData(r.data, r.path);
+    } catch (e) {
+      toast('Couldn’t open show: ' + e.message, true, 6000);
+    }
+  }
+
+  async function saveShow(saveAs = false) {
+    if (!fc.isDesktop) {
+      const blob = new Blob([JSON.stringify(serialShow(), null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${S.show.name || 'show'}.fcshow`;
+      a.click();
+      markClean();
+      return true;
+    }
+    try {
+      const p = await fc.saveShow({ path: S.showPath, data: serialShow(), saveAs });
+      if (!p) return false;
+      S.showPath = p;
+      markClean();
+      toast('Saved');
+      return true;
+    } catch (e) {
+      toast('Save failed: ' + e.message, true, 6000);
+      return false;
+    }
+  }
+
+  function newShowCmd() {
+    if (S.dirty && !confirm('You have unsaved changes. Start a new show anyway?')) return;
+    loadShowData(newShow(), null);
+  }
+
+  $('showName').addEventListener('input', (e) => {
+    S.show.name = e.target.value;
+    markDirty();
+  });
+
+  // ───────────────────────── Settings ─────────────────────────
+  function applySettings() {
+    const s = S.show.settings;
+    $('masterVol').value = s.masterDb;
+    $('masterVal').textContent = fmtDb(s.masterDb);
+    engine.setMasterDb(s.masterDb);
+    if (s.outputDeviceId) engine.setOutputDevice(s.outputDeviceId);
+  }
+
+  $('masterVol').addEventListener('input', (e) => {
+    S.show.settings.masterDb = Number(e.target.value);
+    $('masterVal').textContent = fmtDb(S.show.settings.masterDb);
+    engine.setMasterDb(S.show.settings.masterDb);
+    markDirty();
+  });
+
+  async function listOutputs() {
+    const selEl = $('outDevice');
+    let devices = [];
+    try {
+      devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput');
+    } catch {}
+    const supported = typeof engine.ctx.setSinkId === 'function';
+    selEl.innerHTML =
+      '<option value="">System default</option>' +
+      devices
+        .filter((d) => d.deviceId && d.deviceId !== 'default')
+        .map((d, i) => `<option value="${esc(d.deviceId)}">${esc(d.label || `Output ${i + 1}`)}</option>`)
+        .join('');
+    selEl.value = S.show.settings.outputDeviceId || '';
+    selEl.disabled = !supported;
+  }
+  $('outDevice').addEventListener('change', async (e) => {
+    const ok = await engine.setOutputDevice(e.target.value);
+    if (ok) {
+      S.show.settings.outputDeviceId = e.target.value;
+      markDirty();
+      toast('Audio output changed');
+    } else toast('Couldn’t switch to that output', true);
+  });
+
+  function openModal(id) {
+    $(id).hidden = false;
+    document.body.classList.add('modal-open');
+  }
+  function closeModals() {
+    document.querySelectorAll('.modal').forEach((m) => (m.hidden = true));
+    document.body.classList.remove('modal-open');
+  }
+  document.querySelectorAll('.modal').forEach((m) => {
+    m.addEventListener('mousedown', (e) => {
+      if (e.target === m) closeModals();
+    });
+    m.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeModals));
+  });
+
+  $('btnSettings').addEventListener('click', async () => {
+    const s = S.show.settings;
+    $('panicFade').value = s.panicFade;
+    $('defFadeIn').value = s.defFadeIn;
+    $('defFadeOut').value = s.defFadeOut;
+    $('autoAdvance').checked = s.autoAdvance !== false;
+    await listOutputs();
+    openModal('settingsModal');
+  });
+  const setNum = (id, key) =>
+    $(id).addEventListener('input', (e) => {
+      S.show.settings[key] = Math.max(0, Number(e.target.value) || 0);
+      markDirty();
+    });
+  setNum('panicFade', 'panicFade');
+  setNum('defFadeIn', 'defFadeIn');
+  setNum('defFadeOut', 'defFadeOut');
+  $('autoAdvance').addEventListener('change', (e) => {
+    S.show.settings.autoAdvance = e.target.checked;
+    markDirty();
+  });
+
+  // ───────────────────────── YouTube ─────────────────────────
+  const YT_RE = /https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com\/(?:watch\?[^\s]*v=|shorts\/|live\/|embed\/)|youtu\.be\/)[A-Za-z0-9_-]{11}[^\s]*/gi;
+  const extractYt = (text) => [...new Set(String(text || '').match(YT_RE) || [])];
+
+  function openYt(prefill = '') {
+    if (document.body.classList.contains('show-mode')) return toast('Turn off Show Mode to add cues');
+    $('ytUrls').value = prefill;
+    openModal('ytModal');
+    setTimeout(() => $('ytUrls').focus(), 30);
+  }
+
+  $('btnYtGo').addEventListener('click', () => {
+    const urls = extractYt($('ytUrls').value);
+    if (!urls.length) return toast('Paste a YouTube link first', true);
+    closeModals();
+    urls.forEach(startDownload);
+  });
+  $('btnYtFolder').addEventListener('click', () => fc.isDesktop && fc.ytOpenFolder());
+  $('btnYtUpdate').addEventListener('click', async () => {
+    if (!fc.isDesktop) return toast('Needs the desktop app');
+    $('ytVersion').textContent = 'Updating…';
+    try {
+      const v = await fc.ytUpdate();
+      $('ytVersion').textContent = `Up to date (${v})`;
+    } catch (e) {
+      $('ytVersion').textContent = 'Update failed: ' + e.message;
+    }
+  });
+
+  const downloads = new Map();
+  function renderDownloads() {
+    const list = $('dlList');
+    if (!downloads.size) {
+      list.innerHTML = '<div class="active-empty small">Paste a YouTube link to import it.</div>';
+      return;
+    }
+    list.innerHTML = [...downloads.values()]
+      .reverse()
+      .map(
+        (d) => `<div class="dl ${d.state}" data-dl="${d.id}">
+          <div class="dl-top"><span class="dl-name">${esc(d.title || d.url)}</span>
+          ${d.state === 'run' ? '<button class="row-btn" data-dla="cancel" title="Cancel">✕</button>' : '<button class="row-btn" data-dla="clear" title="Clear">✕</button>'}</div>
+          <div class="dl-bar"><div class="dl-fill" style="width:${d.percent || 0}%"></div></div>
+          <div class="dl-status">${esc(d.status || '')}</div></div>`
+      )
+      .join('');
+  }
+  $('dlList').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-dla]')?.dataset.dla;
+    const id = e.target.closest('.dl')?.dataset.dl;
+    if (!a || !id) return;
+    if (a === 'cancel') fc.ytCancel(id);
+    else {
+      downloads.delete(id);
+      renderDownloads();
+    }
+  });
+
+  async function startDownload(url) {
+    if (!fc.isDesktop) return toast('YouTube import needs the FC Theatre desktop app', true);
+    const id = uid();
+    downloads.set(id, { id, url, state: 'run', percent: 0, status: 'Queued…' });
+    renderDownloads();
+    try {
+      const r = await fc.ytDownload(id, url);
+      const d = downloads.get(id);
+      if (d) Object.assign(d, { state: 'done', percent: 100, status: 'Added to cue list' });
+      renderDownloads();
+      await addAudioCues([{ path: r.filePath, name: r.title }], { atEnd: true });
+      toast(`Imported “${r.title}”`);
+      setTimeout(() => {
+        if (downloads.get(id)?.state === 'done') {
+          downloads.delete(id);
+          renderDownloads();
+        }
+      }, 8000);
+    } catch (e) {
+      const d = downloads.get(id);
+      const msg = String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+      if (d) Object.assign(d, { state: 'err', status: msg });
+      renderDownloads();
+    }
+  }
+  if (fc.isDesktop) {
+    fc.on('yt:progress', (p) => {
+      const d = downloads.get(p.id);
+      if (!d) return;
+      if (p.title) d.title = p.title;
+      if (p.status) d.status = p.status;
+      if (p.percent != null) {
+        d.percent = p.percent;
+        if (!p.status) d.status = `${p.percent.toFixed(0)}%`;
+      }
+      const el = document.querySelector(`.dl[data-dl="${p.id}"]`);
+      if (el) {
+        el.querySelector('.dl-fill').style.width = `${d.percent || 0}%`;
+        el.querySelector('.dl-status').textContent = d.status || '';
+        el.querySelector('.dl-name').textContent = d.title || d.url;
+      } else renderDownloads();
+    });
+  }
+
+  // Paste a YouTube link anywhere → import
+  document.addEventListener('paste', (e) => {
+    if (isTyping(document.activeElement)) return;
+    const text = e.clipboardData?.getData('text') || '';
+    const urls = extractYt(text);
+    if (urls.length) {
+      e.preventDefault();
+      if (document.body.classList.contains('show-mode')) return toast('Turn off Show Mode to add cues');
+      urls.forEach(startDownload);
+      toast(`Downloading ${urls.length} YouTube link${urls.length > 1 ? 's' : ''}…`);
+    }
+  });
+
+  // ───────────────────────── Buttons ─────────────────────────
+  $('btnGo').addEventListener('click', go);
+  $('btnPause').addEventListener('click', pauseAll);
+  $('btnFadeAll').addEventListener('click', fadeAll);
+  $('btnStopAll').addEventListener('click', stopAll);
+  $('btnAddAudio').addEventListener('click', importAudio);
+  $('btnAddYT').addEventListener('click', () => openYt());
+  $('btnAddFade').addEventListener('click', () => addControlCue('fade'));
+  $('btnAddStop').addEventListener('click', () => addControlCue('stop'));
+  $('btnDup').addEventListener('click', duplicate);
+  $('btnDel').addEventListener('click', del);
+  $('btnRenumber').addEventListener('click', renumber);
+  $('btnUndo').addEventListener('click', undo);
+  $('btnNew').addEventListener('click', newShowCmd);
+  $('btnOpen').addEventListener('click', openShow);
+  $('btnSave').addEventListener('click', () => saveShow(false));
+  $('showMode').addEventListener('change', (e) => {
+    document.body.classList.toggle('show-mode', e.target.checked);
+    renderList();
+    toast(e.target.checked ? 'Show Mode on — editing locked' : 'Show Mode off');
+  });
+  // Buttons shouldn't keep focus (so Space always means GO)
+  document.addEventListener('mouseup', (e) => {
+    const b = e.target.closest('button');
+    if (b) setTimeout(() => b.blur(), 0);
+  });
+
+  if (fc.isDesktop) {
+    fc.on('menu:new', newShowCmd);
+    fc.on('menu:open', openShow);
+    fc.on('menu:save', () => saveShow(false));
+    fc.on('menu:saveas', () => saveShow(true));
+    fc.on('menu:import', importAudio);
+    fc.on('menu:youtube', () => openYt());
+    fc.on('show:open-path', openShowPath);
+    fc.on('app:request-close', async () => {
+      if (S.dirty) {
+        if (confirm(`Save changes to “${S.show.name}” before closing?`)) {
+          if (!(await saveShow(false))) return;
+        } else if (!confirm('Close without saving? Your changes will be lost.')) return;
+      }
+      fc.confirmClose();
+    });
+    fc.info().then((i) => ($('appVersion').textContent = 'v' + i.version));
+  }
+
+  // ───────────────────────── Keyboard ─────────────────────────
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      const mod = e.metaKey || e.ctrlKey;
+
+      // Hotkey capture mode
+      if (listeningKey) {
+        e.preventDefault();
+        const c = sel();
+        if (e.code === 'Escape') {
+          $('inHotkey').blur();
+          return;
+        }
+        if (KEY_RESERVED.includes(e.code) || mod) {
+          toast(`${keyLabel(e.code)} is reserved — pick another key`, true);
+          return;
+        }
+        const clash = cues().find((x) => x.hotkey === e.code && x.id !== c.id);
+        if (clash) toast(`Moved ${keyLabel(e.code)} from cue ${clash.number}`);
+        pushUndo(true);
+        if (clash) clash.hotkey = '';
+        c.hotkey = e.code;
+        edited(c);
+        if (clash) renderRow(clash);
+        $('inHotkey').blur();
+        return;
+      }
+
+      if (e.code === 'Escape') {
+        if (document.body.classList.contains('modal-open')) {
+          closeModals();
+          return;
+        }
+        e.preventDefault();
+        if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+        if (e.shiftKey) stopAll();
+        else fadeAll();
+        return;
+      }
+      if (document.body.classList.contains('modal-open')) return;
+
+      if (mod) {
+        const k = e.key.toLowerCase();
+        if (k === 's') {
+          e.preventDefault();
+          saveShow(e.shiftKey);
+        } else if (k === 'o') {
+          e.preventDefault();
+          openShow();
+        } else if (k === 'n') {
+          e.preventDefault();
+          newShowCmd();
+        } else if (k === 'i' && !fc.isDesktop) {
+          e.preventDefault();
+          importAudio();
+        } else if (k === 'z' && !isTyping(document.activeElement)) {
+          e.preventDefault();
+          undo();
+        } else if (k === 'd' && !isTyping(document.activeElement)) {
+          e.preventDefault();
+          duplicate();
+        }
+        return;
+      }
+
+      if (isTyping(document.activeElement) || document.activeElement?.tagName === 'SELECT') return;
+
+      switch (e.code) {
+        case 'Space':
+          e.preventDefault();
+          if (!e.repeat) go();
+          return;
+        case 'KeyP':
+          e.preventDefault();
+          pauseAll();
+          return;
+        case 'ArrowDown':
+          e.preventDefault();
+          moveStandby(1);
+          return;
+        case 'ArrowUp':
+          e.preventDefault();
+          moveStandby(-1);
+          return;
+        case 'Enter':
+          e.preventDefault();
+          if (sel()) fireCue(sel(), { preview: sel().type === 'audio' });
+          return;
+        case 'Delete':
+        case 'Backspace':
+          if (document.body.classList.contains('show-mode')) return;
+          e.preventDefault();
+          del();
+          return;
+      }
+      if (e.repeat) return;
+      const hk = cues().find((c) => c.hotkey && c.hotkey === e.code);
+      if (hk) {
+        e.preventDefault();
+        fireCue(hk);
+      }
+    },
+    true
+  );
+
+  // ───────────────────────── Animation loop ─────────────────────────
+  function tick() {
+    // Meters
+    const m = engine.readMeters();
+    const pct = (v) => clamp(((20 * Math.log10(Math.max(v, 1e-6)) + 60) / 60) * 100, 0, 100);
+    $('meterL').style.width = pct(m[0].level) + '%';
+    $('meterR').style.width = pct(m[1].level) + '%';
+    $('holdL').style.left = pct(m[0].hold) + '%';
+    $('holdR').style.left = pct(m[1].hold) + '%';
+    $('meter').classList.toggle('clip', m[0].clip || m[1].clip);
+
+    // Clock
+    const d = new Date();
+    $('clock').textContent = d.toTimeString().slice(0, 8);
+
+    // Active cards
+    const playingCues = new Map();
+    for (const inst of engine.instances.values()) {
+      const card = document.querySelector(`.act[data-inst="${inst.id}"]`);
+      const len = inst.length;
+      const el = inst.elapsed();
+      const frac = inst.cue.loop ? (el % len) / len : clamp(el / len, 0, 1);
+      playingCues.set(inst.cueId, Math.max(playingCues.get(inst.cueId) || 0, frac));
+      if (!card) continue;
+      card.className = `act ${inst.state}${inst.remaining() < 10 ? ' ending' : ''}`;
+      card.querySelector('.act-fill').style.width = frac * 100 + '%';
+      card.querySelector('.act-el').textContent = fmtTime(inst.cue.loop ? el % len : el, 1);
+      card.querySelector('.act-rem').textContent = inst.cue.loop ? '⟲ loop' : '-' + fmtTime(inst.remaining(), 1);
+    }
+    // Row progress
+    body.querySelectorAll('tr').forEach((tr) => {
+      const f = playingCues.get(tr.dataset.id);
+      tr.classList.toggle('playing-row', f != null);
+      const bar = tr.querySelector('.row-progress');
+      if (bar) bar.style.width = f != null ? f * 100 + '%' : '0';
+      const pb = tr.querySelector('[data-act="play"]');
+      if (pb) pb.classList.toggle('playing', f != null);
+    });
+
+    // Waveform
+    const c = sel();
+    if (c && c.type === 'audio' && (waveDirty || engine.instancesOf(c.id).length || waveDrag)) {
+      drawWave();
+      waveDirty = engine.instancesOf(c.id).length > 0;
+      if (document.querySelector('.tab.active')?.dataset.tab === 'eq' && waveDirty === false) drawEq();
+    }
+    requestAnimationFrame(tick);
+  }
+
+  new ResizeObserver(() => {
+    waveDirty = true;
+    waveBaseKey = '';
+    drawEq();
+  }).observe($('inspector'));
+
+  // Browsers need a click before audio can start
+  const unlock = () => engine.resume();
+  document.addEventListener('mousedown', unlock, { once: true });
+  document.addEventListener('keydown', unlock, { once: true });
+
+  // ───────────────────────── Start-up ─────────────────────────
+  (function restore() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('fc-theatre-session') || 'null');
+      if (saved && saved.show && saved.show.cues && saved.show.cues.length && fc.isDesktop) {
+        loadShowData(saved.show, saved.path, { dirty: saved.dirty, standby: saved.standby });
+        return;
+      }
+    } catch {}
+    applySettings();
+    renderAll();
+  })();
+
+  requestAnimationFrame(tick);
+
+  // Exposed for testing / debugging
+  window.FCT = { S, engine, addAudioCues, fireCue, go, fadeAll, stopAll, pauseAll, loadShowData, saveShow, undo, startDownload };
+})();

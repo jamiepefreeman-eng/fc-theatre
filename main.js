@@ -1,0 +1,397 @@
+// FC Theatre — Electron main process
+// Freeman Creative · 2026
+
+const { app, BrowserWindow, ipcMain, dialog, shell, net, Menu } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const { spawn } = require('child_process');
+
+const isMac = process.platform === 'darwin';
+const isWin = process.platform === 'win32';
+
+let win = null;
+let pendingOpenFile = null;
+
+// ───────────────────────── Window ─────────────────────────
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 1100,
+    minHeight: 700,
+    backgroundColor: '#121212',
+    title: 'FC Theatre',
+    icon: path.join(__dirname, 'assets', 'icon.png'),
+    titleBarStyle: isMac ? 'hiddenInset' : 'default',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      backgroundThrottling: false, // keep audio timing tight when window is in background
+    },
+  });
+
+  win.loadFile(path.join(__dirname, 'src', 'index.html'));
+
+  // Warn before closing with unsaved changes
+  win.on('close', (e) => {
+    if (win.__forceClose) return;
+    e.preventDefault();
+    win.webContents.send('app:request-close');
+  });
+
+  win.webContents.on('did-finish-load', () => {
+    if (pendingOpenFile) {
+      win.webContents.send('show:open-path', pendingOpenFile);
+      pendingOpenFile = null;
+    }
+  });
+
+  // Open external links in the browser, never inside the app
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    shell.openExternal(url);
+    return { action: 'deny' };
+  });
+}
+
+function buildMenu() {
+  const send = (ch) => () => win && win.webContents.send(ch);
+  const template = [
+    ...(isMac ? [{ role: 'appMenu' }] : []),
+    {
+      label: 'File',
+      submenu: [
+        { label: 'New Show', accelerator: 'CmdOrCtrl+N', click: send('menu:new') },
+        { label: 'Open Show…', accelerator: 'CmdOrCtrl+O', click: send('menu:open') },
+        { label: 'Save Show', accelerator: 'CmdOrCtrl+S', click: send('menu:save') },
+        { label: 'Save Show As…', accelerator: 'CmdOrCtrl+Shift+S', click: send('menu:saveas') },
+        { type: 'separator' },
+        { label: 'Import Audio…', accelerator: 'CmdOrCtrl+I', click: send('menu:import') },
+        { label: 'Import from YouTube…', accelerator: 'CmdOrCtrl+Y', click: send('menu:youtube') },
+        { type: 'separator' },
+        isMac ? { role: 'close' } : { role: 'quit' },
+      ],
+    },
+    { role: 'editMenu' },
+    {
+      label: 'View',
+      submenu: [
+        { role: 'reload' },
+        { role: 'toggleDevTools' },
+        { type: 'separator' },
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
+    },
+    { role: 'windowMenu' },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+// macOS: double-clicking a .fcshow file
+app.on('open-file', (e, filePath) => {
+  e.preventDefault();
+  if (win && win.webContents && !win.webContents.isLoading()) {
+    win.webContents.send('show:open-path', filePath);
+  } else {
+    pendingOpenFile = filePath;
+  }
+});
+
+// Windows: .fcshow passed on the command line
+const argFile = process.argv.find((a) => a.toLowerCase().endsWith('.fcshow'));
+if (argFile) pendingOpenFile = argFile;
+
+app.whenReady().then(() => {
+  buildMenu();
+  createWindow();
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (!isMac) app.quit();
+});
+
+// ───────────────────────── Files & shows ─────────────────────────
+const AUDIO_EXT = ['wav', 'mp3', 'm4a', 'aac', 'aif', 'aiff', 'flac', 'ogg', 'opus', 'webm', 'mp4'];
+
+ipcMain.handle('dialog:import-audio', async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Import audio',
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'Audio', extensions: AUDIO_EXT }],
+  });
+  return r.canceled ? [] : r.filePaths;
+});
+
+ipcMain.handle('file:read', async (_e, filePath) => {
+  const buf = await fs.promises.readFile(filePath);
+  return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+});
+
+ipcMain.handle('file:exists', async (_e, filePath) => {
+  try {
+    await fs.promises.access(filePath, fs.constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+});
+
+ipcMain.handle('dialog:locate-file', async (_e, name) => {
+  const r = await dialog.showOpenDialog(win, {
+    title: `Locate missing file: ${name}`,
+    properties: ['openFile'],
+    filters: [{ name: 'Audio', extensions: AUDIO_EXT }],
+  });
+  return r.canceled ? null : r.filePaths[0];
+});
+
+ipcMain.handle('show:open', async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Open show',
+    properties: ['openFile'],
+    filters: [{ name: 'FC Theatre Show', extensions: ['fcshow', 'json'] }],
+  });
+  if (r.canceled) return null;
+  return readShow(r.filePaths[0]);
+});
+
+ipcMain.handle('show:open-path', async (_e, p) => readShow(p));
+
+async function readShow(p) {
+  const text = await fs.promises.readFile(p, 'utf8');
+  return { path: p, data: JSON.parse(text) };
+}
+
+ipcMain.handle('show:save', async (_e, { path: p, data, saveAs }) => {
+  let target = p;
+  if (!target || saveAs) {
+    const r = await dialog.showSaveDialog(win, {
+      title: 'Save show',
+      defaultPath: target || path.join(app.getPath('documents'), `${data.name || 'Untitled Show'}.fcshow`),
+      filters: [{ name: 'FC Theatre Show', extensions: ['fcshow'] }],
+    });
+    if (r.canceled) return null;
+    target = r.filePath;
+  }
+  // Store media paths relative to the show file too, so a show folder can be moved between computers
+  const dir = path.dirname(target);
+  for (const c of data.cues || []) {
+    if (c.file) c.relFile = path.relative(dir, c.file);
+  }
+  await fs.promises.writeFile(target, JSON.stringify(data, null, 2), 'utf8');
+  return target;
+});
+
+ipcMain.handle('path:resolve-rel', async (_e, showPath, rel) => {
+  if (!showPath || !rel) return null;
+  return path.resolve(path.dirname(showPath), rel);
+});
+
+ipcMain.handle('shell:reveal', async (_e, p) => shell.showItemInFolder(p));
+ipcMain.handle('shell:open-external', async (_e, url) => {
+  if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+});
+
+ipcMain.handle('app:confirm-close', () => {
+  if (win) {
+    win.__forceClose = true;
+    win.close();
+  }
+});
+
+ipcMain.handle('app:info', () => ({
+  platform: process.platform,
+  version: app.getVersion(),
+  downloadsDir: ytDownloadDir(),
+}));
+
+// ───────────────────────── YouTube import (yt-dlp) ─────────────────────────
+function binDir() {
+  const d = path.join(app.getPath('userData'), 'bin');
+  fs.mkdirSync(d, { recursive: true });
+  return d;
+}
+
+function ytDownloadDir() {
+  const d = path.join(app.getPath('music'), 'FC Theatre', 'YouTube');
+  fs.mkdirSync(d, { recursive: true });
+  return d;
+}
+
+// Apps launched from Finder don't get the shell PATH, so look in the usual places.
+function extraPathDirs() {
+  const home = os.homedir();
+  return isWin
+    ? [path.join(home, 'AppData', 'Local', 'Microsoft', 'WinGet', 'Links'), path.join(home, '.deno', 'bin'), 'C:\\Program Files\\nodejs']
+    : ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', path.join(home, '.deno', 'bin'), path.join(home, '.local', 'bin')];
+}
+
+function findOnPath(names) {
+  const dirs = [...(process.env.PATH || '').split(path.delimiter), ...extraPathDirs()];
+  for (const d of dirs) {
+    for (const n of names) {
+      const p = path.join(d, n);
+      try {
+        if (fs.statSync(p).isFile()) return p;
+      } catch {}
+    }
+  }
+  return null;
+}
+
+function localYtDlpPath() {
+  return path.join(binDir(), isWin ? 'yt-dlp.exe' : 'yt-dlp');
+}
+
+async function downloadYtDlp(onStatus) {
+  const asset = isWin ? 'yt-dlp.exe' : isMac ? 'yt-dlp_macos' : 'yt-dlp';
+  const url = `https://github.com/yt-dlp/yt-dlp/releases/latest/download/${asset}`;
+  onStatus && onStatus('Downloading the YouTube downloader (one-time setup)…');
+  const res = await net.fetch(url);
+  if (!res.ok) throw new Error(`Could not download yt-dlp (HTTP ${res.status})`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  const dest = localYtDlpPath();
+  await fs.promises.writeFile(dest, buf);
+  if (!isWin) await fs.promises.chmod(dest, 0o755);
+  return dest;
+}
+
+async function ensureYtDlp(onStatus) {
+  const local = localYtDlpPath();
+  if (fs.existsSync(local)) return local;
+  const system = findOnPath(isWin ? ['yt-dlp.exe'] : ['yt-dlp']);
+  if (system) return system;
+  return downloadYtDlp(onStatus);
+}
+
+// yt-dlp now needs a JavaScript runtime for YouTube. Prefer Deno/Node if installed,
+// otherwise run FC Theatre's own built-in Node (Electron in node mode).
+function jsRuntimeArgs() {
+  const deno = findOnPath(isWin ? ['deno.exe'] : ['deno']);
+  if (deno) return { args: ['--js-runtimes', `deno:${deno}`], env: {} };
+  const node = findOnPath(isWin ? ['node.exe'] : ['node']);
+  if (node) return { args: ['--js-runtimes', `node:${node}`], env: {} };
+  return { args: ['--js-runtimes', `node:${process.execPath}`], env: { ELECTRON_RUN_AS_NODE: '1' } };
+}
+
+const activeDownloads = new Map();
+
+ipcMain.handle('yt:download', async (e, { id, url }) => {
+  const send = (payload) => {
+    if (!e.sender.isDestroyed()) e.sender.send('yt:progress', { id, ...payload });
+  };
+
+  if (!/^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(url)) {
+    throw new Error('That doesn’t look like a YouTube link.');
+  }
+
+  const ytdlp = await ensureYtDlp((msg) => send({ status: msg, percent: 0 }));
+  const outDir = ytDownloadDir();
+  const js = jsRuntimeArgs();
+
+  const args = [
+    ...js.args,
+    '--no-playlist',
+    '--no-mtime',
+    '--restrict-filenames',
+    '-f', 'bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio[ext=webm]/bestaudio/best',
+    '-o', path.join(outDir, '%(title).80s [%(id)s].%(ext)s'),
+    '--print', 'after_move:FCFILE:%(filepath)s',
+    '--print', 'before_dl:FCTITLE:%(title)s',
+    '--progress',
+    '--newline',
+    url,
+  ];
+
+  return new Promise((resolve, reject) => {
+    send({ status: 'Starting…', percent: 0 });
+    const child = spawn(ytdlp, args, { env: { ...process.env, ...js.env }, windowsHide: true });
+    activeDownloads.set(id, child);
+    let filePath = null;
+    let title = null;
+    let errText = '';
+
+    const handleLine = (line) => {
+      line = line.trim();
+      if (!line) return;
+      if (line.startsWith('FCFILE:')) {
+        filePath = line.slice(7);
+        return;
+      }
+      if (line.startsWith('FCTITLE:')) {
+        title = line.slice(8);
+        send({ status: `Downloading “${title}”`, title });
+        return;
+      }
+      const m = line.match(/\[download\]\s+([\d.]+)%/);
+      if (m) {
+        send({ percent: parseFloat(m[1]) });
+        return;
+      }
+      if (/^ERROR/i.test(line)) errText += line + '\n';
+    };
+
+    let outBuf = '';
+    child.stdout.on('data', (d) => {
+      outBuf += d.toString();
+      const lines = outBuf.split(/\r?\n|\r/);
+      outBuf = lines.pop();
+      lines.forEach(handleLine);
+    });
+    let errBuf = '';
+    child.stderr.on('data', (d) => {
+      errBuf += d.toString();
+      const lines = errBuf.split(/\r?\n|\r/);
+      errBuf = lines.pop();
+      lines.forEach(handleLine);
+    });
+    child.on('error', (err) => {
+      activeDownloads.delete(id);
+      reject(err);
+    });
+    child.on('close', (code) => {
+      activeDownloads.delete(id);
+      if (outBuf) handleLine(outBuf);
+      if (errBuf) handleLine(errBuf);
+      if (code === 0 && filePath && fs.existsSync(filePath)) {
+        send({ status: 'Done', percent: 100 });
+        resolve({ filePath, title: title || path.basename(filePath) });
+      } else if (code === null) {
+        reject(new Error('Download cancelled'));
+      } else {
+        reject(new Error(errText.trim() || `Download failed (code ${code}). Try “Update downloader” in Settings.`));
+      }
+    });
+  });
+});
+
+ipcMain.handle('yt:cancel', (_e, id) => {
+  const c = activeDownloads.get(id);
+  if (c) c.kill();
+});
+
+ipcMain.handle('yt:update', async () => {
+  // Re-download the latest yt-dlp — YouTube changes often, so this fixes most failures.
+  try {
+    fs.rmSync(localYtDlpPath(), { force: true });
+  } catch {}
+  const p = await downloadYtDlp();
+  return new Promise((resolve) => {
+    const c = spawn(p, ['--version'], { windowsHide: true });
+    let v = '';
+    c.stdout.on('data', (d) => (v += d));
+    c.on('close', () => resolve(v.trim()));
+    c.on('error', () => resolve('installed'));
+  });
+});
+
+ipcMain.handle('yt:open-folder', () => shell.openPath(ytDownloadDir()));

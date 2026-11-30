@@ -1,0 +1,45 @@
+// FC Theatre — safe bridge between the app window and the system
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+contextBridge.exposeInMainWorld('fc', {
+  isDesktop: true,
+  info: () => ipcRenderer.invoke('app:info'),
+
+  // Files
+  importAudioDialog: () => ipcRenderer.invoke('dialog:import-audio'),
+  readFile: (p) => ipcRenderer.invoke('file:read', p),
+  exists: (p) => ipcRenderer.invoke('file:exists', p),
+  locateFile: (name) => ipcRenderer.invoke('dialog:locate-file', name),
+  pathForFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file);
+    } catch {
+      return null;
+    }
+  },
+  reveal: (p) => ipcRenderer.invoke('shell:reveal', p),
+  openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
+
+  // Shows
+  openShow: () => ipcRenderer.invoke('show:open'),
+  openShowPath: (p) => ipcRenderer.invoke('show:open-path', p),
+  saveShow: (args) => ipcRenderer.invoke('show:save', args),
+  resolveRel: (showPath, rel) => ipcRenderer.invoke('path:resolve-rel', showPath, rel),
+  confirmClose: () => ipcRenderer.invoke('app:confirm-close'),
+
+  // YouTube
+  ytDownload: (id, url) => ipcRenderer.invoke('yt:download', { id, url }),
+  ytCancel: (id) => ipcRenderer.invoke('yt:cancel', id),
+  ytUpdate: () => ipcRenderer.invoke('yt:update'),
+  ytOpenFolder: () => ipcRenderer.invoke('yt:open-folder'),
+
+  // Events from the main process
+  on: (channel, fn) => {
+    const allowed = [
+      'yt:progress', 'show:open-path', 'app:request-close',
+      'menu:new', 'menu:open', 'menu:save', 'menu:saveas', 'menu:import', 'menu:youtube',
+    ];
+    if (!allowed.includes(channel)) return;
+    ipcRenderer.on(channel, (_e, ...args) => fn(...args));
+  },
+});

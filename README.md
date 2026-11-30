@@ -1,0 +1,64 @@
+# FC Theatre
+
+Live theatre sound-cue playback by **Freeman Creative**. Mac and Windows.
+
+## What it does
+
+- **Cue list with a big GO button.** Space fires the cue on standby and moves to the next one.
+- **Full control of each cue:** volume, pan, in/out trim points, fade in and fade out (drag them on the waveform), loop, and a 5-band EQ (low cut, low shelf, mid, high shelf, high cut) with presets such as Telephone, Old radio and Distant. Changes apply live, even while a cue is playing.
+- **Fade cues and Stop cues** let you fade a playing track to any level (and stop it), or stop it, as its own step in the show.
+- **Pre-wait, Auto-continue and Auto-follow** let you chain cues together.
+- **Hotkeys** fire sound effects instantly (doorbell on `D`, phone on `F1`…) without touching standby.
+- **Now Playing panel** shows each playing cue's time left, with pause, fade and stop buttons and a live volume slider.
+- **Master volume, stereo meter and output-device choice** (for example a USB interface going to the board).
+- **Show Mode** locks editing for the performance.
+- **YouTube import.** Paste a link anywhere with ⌘/Ctrl+V, or click ▶ YouTube. The audio downloads to `Music/FC Theatre/YouTube` and appears as a new cue. The first time you use it, the app sets up the downloader (yt-dlp) automatically.
+- **Saving.** Shows save as `.fcshow` files. Audio stays where it is on disk. If you keep the audio in a folder next to the show file, you can move the whole folder to another computer.
+
+## Keyboard
+
+| Key | Action |
+|---|---|
+| Space | GO |
+| Esc | Fade everything out (Esc twice = stop now) |
+| Shift+Esc | Stop everything now |
+| P | Pause / resume everything |
+| ↑ / ↓ | Move standby |
+| Enter | Preview selected cue |
+| ⌘/Ctrl+D | Duplicate cue |
+| Delete | Delete cue |
+| ⌘/Ctrl+Z | Undo |
+| ⌘/Ctrl+S / O / N | Save / Open / New |
+
+## Your logo
+
+Your Freeman Creative logos are in the `assets` folder:
+- `FC_Emblem.png` is the FC mark in the top bar.
+- `FC_Full_Logo_White.png` is the full logo on the start screen and in Settings → About.
+- `icon.png` is the app icon, made from the stacked logo's mark.
+
+To change one, replace the file and keep the same name.
+
+## Install
+
+See **[INSTALL.md](INSTALL.md)**. Download the `.dmg` (Mac) or `-setup.exe` (Windows)
+from **Releases**, then run it. You don't need any other software.
+
+## How the installers get built
+
+Every push to `main` makes GitHub build both installers (`.github/workflows/build-installers.yml`)
+and post them as a Release named after the version in `package.json`. To publish a new
+version, bump `"version"` in `package.json` and push. You can also start a build by hand:
+**Actions → Build installers → Run workflow**.
+
+## For development
+
+```bash
+npm install
+npm start
+```
+
+## Notes
+
+- YouTube changes often. If downloads start failing, open **Settings → Update downloader**.
+- Only use audio you have the rights to use in your production.
