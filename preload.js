@@ -43,7 +43,7 @@ contextBridge.exposeInMainWorld('fc', {
   // Events from the main process
   on: (channel, fn) => {
     const allowed = [
-      'yt:progress', 'show:open-path', 'app:request-close', 'remote:cmd',
+      'yt:progress', 'show:open-path', 'app:request-close', 'remote:cmd', 'menu:reset-layout',
       'menu:new', 'menu:open', 'menu:save', 'menu:saveas', 'menu:import', 'menu:youtube',
     ];
     if (!allowed.includes(channel)) return;

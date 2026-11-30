@@ -82,6 +82,8 @@ function buildMenu() {
         { role: 'reload' },
         { role: 'toggleDevTools' },
         { type: 'separator' },
+        { label: 'Reset Layout', click: send('menu:reset-layout') },
+        { type: 'separator' },
         { role: 'resetZoom' },
         { role: 'zoomIn' },
         { role: 'zoomOut' },
@@ -109,6 +111,11 @@ const argFile = process.argv.find((a) => a.toLowerCase().endsWith('.fcshow'));
 if (argFile) pendingOpenFile = argFile;
 
 app.whenReady().then(() => {
+  // Allow Web MIDI (USB MIDI controllers) and audio output selection in the app window
+  const { session } = require('electron');
+  const allowed = new Set(['midi', 'midiSysex', 'speaker-selection', 'media']);
+  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(allowed.has(perm)));
+  session.defaultSession.setPermissionCheckHandler((_wc, perm) => allowed.has(perm));
   buildMenu();
   createWindow();
   app.on('activate', () => {

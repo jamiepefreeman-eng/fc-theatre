@@ -40,6 +40,7 @@
           </div>
         </div>
 
+        <button class="btn remote-btn" id="btnMidi" title="MIDI controller setup"><span class="rdot" id="midiDot"></span>MIDI</button>
         <button class="btn remote-btn" id="btnRemote" title="Control FC Theatre from a phone or tablet"><span class="rdot" id="remoteDot"></span>Remote</button>
         <div class="clock mono" id="clock">00:00:00</div>
         <button class="btn icon" id="btnSettings" title="Settings">⚙</button>
@@ -116,16 +117,21 @@
         </div>
       </section>
 
+      <div class="split split-v" data-split="right" title="Drag to resize · double-click to reset"></div>
+
       <!-- Active cues -->
       <aside class="right">
         <div class="panel-title">NOW PLAYING <span id="activeCount" class="pill">0</span></div>
         <div class="active-list" id="activeList">
           <div class="active-empty">Silence.</div>
         </div>
+        <div class="split split-h" data-split="dl" title="Drag to resize · double-click to reset"></div>
         <div class="panel-title">DOWNLOADS</div>
         <div class="dl-list" id="dlList"><div class="active-empty small">Paste a YouTube link to import it.</div></div>
       </aside>
     </main>
+
+    <div class="split split-h" data-split="insp" id="splitInsp" title="Drag to resize · double-click to reset"></div>
 
     <!-- ───────── Inspector ───────── -->
     <section class="inspector" id="inspector">
@@ -158,6 +164,8 @@
               <button class="btn ghost small" id="btnResetTrim">Reset trim</button>
             </div>
           </div>
+
+          <div class="split split-v" data-split="ctl" id="splitCtl" title="Drag to resize · double-click to reset"></div>
 
           <!-- Tabs -->
           <div class="ctl-col">
@@ -264,6 +272,12 @@
                 <button class="btn ghost small" id="btnClearKey">Clear</button>
               </div>
               <div class="row">
+                <label>MIDI</label>
+                <input class="hotkey midi-in" id="inMidi" readonly placeholder="Click Learn, then press a pad" />
+                <button class="btn ghost small" data-midi-learn="cue">Learn</button>
+                <button class="btn ghost small" data-midi-clear="cue">Clear</button>
+              </div>
+              <div class="row">
                 <label>Retrigger</label>
                 <select id="inRetrig">
                   <option value="restart">Restart if already playing</option>
@@ -291,6 +305,12 @@
               </div>
               <div class="row fade-only">
                 <label class="chk"><input type="checkbox" id="inStopAfter" /> Stop the target when the fade finishes</label>
+              </div>
+              <div class="row">
+                <label>MIDI</label>
+                <input class="hotkey midi-in" id="inMidi2" readonly placeholder="Click Learn, then press a pad" />
+                <button class="btn ghost small" data-midi-learn="cue">Learn</button>
+                <button class="btn ghost small" data-midi-clear="cue">Clear</button>
               </div>
               <div class="row">
                 <label>Pre-wait</label>
@@ -356,6 +376,10 @@
       <div class="row">
         <label class="chk"><input type="checkbox" id="autoAdvance" /> After GO, move standby to the next cue</label>
       </div>
+      <div class="row">
+        <label>Layout</label>
+        <button class="btn ghost" id="btnResetLayout">Reset panel sizes</button>
+      </div>
       <hr />
       <div class="row">
         <label>YouTube</label>
@@ -374,11 +398,37 @@
         <div><kbd>⌘/Ctrl</kbd>+<kbd>D</kbd> Duplicate · <kbd>Del</kbd> Delete</div>
         <div><kbd>⌘/Ctrl</kbd>+<kbd>Z</kbd> Undo</div>
         <div><kbd>⌘/Ctrl</kbd>+<kbd>V</kbd> Paste a YouTube link to import</div>
+        <div><b>Layout:</b> drag the bars between panels · double-click a bar to reset it</div>
       </div>
       <div class="about">
         <img src="../assets/FC_Full_Logo_White.png" alt="Freeman Creative" data-fallback="../assets/fc-emblem.svg" />
         <div><b>FC Theatre</b> <span id="appVersion"></span><br /><span class="dim">Freeman Creative · Brandon MB · Finding Wonder · Revealing Jesus</span></div>
       </div>
+    </div>
+  </div>
+
+  <!-- ───────── MIDI modal ───────── -->
+  <div class="modal" id="midiModal" hidden>
+    <div class="modal-card midi-card">
+      <div class="modal-head">
+        <h3>🎹 MIDI control</h3>
+        <button class="btn icon ghost" data-close>✕</button>
+      </div>
+      <p class="dim">Plug in a MIDI controller (pads, buttons or faders). Click <b>Learn</b> next to an action, then press the button on your controller. To give a single cue its own pad, select the cue and use <b>Trigger → MIDI → Learn</b>.</p>
+      <div class="row">
+        <label class="switch">
+          <input type="checkbox" id="midiOn" />
+          <span class="switch-track"></span>
+          <span class="switch-label">MIDI ON</span>
+        </label>
+        <span class="grow"></span>
+        <span class="midi-last mono" id="midiLast">Waiting for MIDI…</span>
+      </div>
+      <div class="dim small-cap" style="margin-top:8px">DEVICES</div>
+      <div class="midi-devs" id="midiDevs"></div>
+      <div class="dim small-cap" style="margin-top:14px">SHOW CONTROLS</div>
+      <div class="midi-map" id="midiMap"></div>
+      <p class="hint">Show controls are saved on this computer, so they work with every show. Cue pads are saved in the show file. Notes and Program Changes work as buttons. CC buttons fire when the value goes above 63. A CC fader or knob can set Master volume.</p>
     </div>
   </div>
 

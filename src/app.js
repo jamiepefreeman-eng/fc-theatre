@@ -453,7 +453,7 @@
         <div class="cue-texts"><span class="cue-name">${esc(cueLabel(c))}</span><span class="cue-sub">${sub}</span></div>
       </div><div class="row-progress"></div></td>
       <td class="c-type">${typeTag}</td>
-      <td class="c-key">${c.hotkey ? `<span class="key-tag">${esc(keyLabel(c.hotkey))}</span>` : ''}</td>
+      <td class="c-key">${c.hotkey ? `<span class="key-tag">${esc(keyLabel(c.hotkey))}</span>` : ''}${c.midi ? `<span class="midi-tag" title="MIDI: ${esc(midiLabel(c.midi))}">♪</span>` : ''}</td>
       <td class="c-fades"><span class="fades">${fades}</span></td>
       <td class="c-dur"><span class="dur">${len == null ? '—' : fmtTime(len, 1)}</span>${pw}</td>
       <td class="c-follow">${follow}</td>
@@ -699,7 +699,7 @@
     if (!c) return;
     const isAudio = c.type === 'audio';
     $('waveCol').hidden = !isAudio;
-    document.querySelector('.insp-grid').style.gridTemplateColumns = isAudio ? '' : '1fr';
+    document.querySelector('.insp-grid').classList.toggle('no-wave', !isAudio);
     document.querySelector('.tabs').hidden = !isAudio;
     $('btnReveal').hidden = !isAudio || !fc.isDesktop;
     $('btnPreview').textContent = isAudio ? '▶ Preview' : '▶ Run';
@@ -730,6 +730,8 @@
     setV('inNumber', c.number);
     setV('inName', c.type === 'audio' ? c.name : c.name || '');
     $('inName').placeholder = cueLabel(c);
+    $('inMidi').value = c.midi ? midiLabel(c.midi) : '';
+    $('inMidi2').value = c.midi ? midiLabel(c.midi) : '';
     $('inspColorDot').style.background = c.color || '#444';
     document.querySelectorAll('.swatch').forEach((s) => s.classList.toggle('on', s.dataset.color === (c.color || '')));
     if (c.type === 'audio') {
@@ -1240,6 +1242,7 @@
     const copy = JSON.parse(JSON.stringify(c));
     copy.id = uid();
     copy.hotkey = '';
+    copy.midi = '';
     copy._blobKey = c._blobKey;
     const at = cueIndex(c.id) + 1;
     copy.number = numberAt(at);
@@ -1905,6 +1908,391 @@
     }, 2000);
   }
 
+
+  // ───────────────────────── MIDI control ─────────────────────────
+  const MIDI_ACTIONS = [
+    ['go', 'GO'],
+    ['pause', 'Pause / resume all'],
+    ['fadeAll', 'Fade all'],
+    ['stopAll', 'Stop all'],
+    ['next', 'Standby: next cue'],
+    ['prev', 'Standby: previous cue'],
+    ['preview', 'Preview selected cue'],
+    ['master', 'Master volume (fader / knob)'],
+  ];
+  const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const M = {
+    access: null,
+    cfg: (() => {
+      try {
+        return { enabled: true, disabled: {}, map: {}, ...JSON.parse(localStorage.getItem('fc-midi') || '{}') };
+      } catch {
+        return { enabled: true, disabled: {}, map: {} };
+      }
+    })(),
+    learn: null, // { kind: 'action', id } | { kind: 'cue', cueId }
+    cc: {},
+    status: 'off',
+  };
+  const saveMidiCfg = () => localStorage.setItem('fc-midi', JSON.stringify(M.cfg));
+
+  function parseMidi(d) {
+    if (!d || d.length < 2) return null;
+    const type = d[0] & 0xf0;
+    const ch = (d[0] & 0x0f) + 1;
+    if (type === 0x90 && d[2] > 0) return { key: `note:${ch}:${d[1]}`, press: true, value: d[2] };
+    if (type === 0x80 || (type === 0x90 && d[2] === 0)) return { key: `note:${ch}:${d[1]}`, press: false, value: 0 };
+    if (type === 0xb0) return { key: `cc:${ch}:${d[1]}`, cc: true, value: d[2] };
+    if (type === 0xc0) return { key: `pc:${ch}:${d[1]}`, press: true, value: 127 };
+    return null;
+  }
+  function midiLabel(key) {
+    if (!key) return '';
+    const [t, ch, n] = key.split(':');
+    const num = Number(n);
+    if (t === 'note') return `Note ${NOTE_NAMES[num % 12]}${Math.floor(num / 12) - 1} (${num}) · ch ${ch}`;
+    if (t === 'cc') return `CC ${num} · ch ${ch}`;
+    if (t === 'pc') return `Program ${num + 1} · ch ${ch}`;
+    return key;
+  }
+
+  let midiHitTimer;
+  function midiFlash(text) {
+    $('btnMidi').classList.add('hit');
+    clearTimeout(midiHitTimer);
+    midiHitTimer = setTimeout(() => $('btnMidi').classList.remove('hit'), 120);
+    const last = $('midiLast');
+    last.textContent = text;
+    last.classList.add('flash');
+    setTimeout(() => last.classList.remove('flash'), 200);
+  }
+
+  function runMidiAction(id) {
+    switch (id) {
+      case 'go':
+        return go(true);
+      case 'pause':
+        return pauseAll();
+      case 'fadeAll':
+        return fadeAll();
+      case 'stopAll':
+        return stopAll();
+      case 'next':
+        return moveStandby(1);
+      case 'prev':
+        return moveStandby(-1);
+      case 'preview':
+        return sel() && fireCue(sel(), { preview: sel().type === 'audio' });
+    }
+  }
+
+  function midiIn(data, deviceName = '') {
+    const m = parseMidi(data);
+    if (!m) return;
+    midiFlash(`${midiLabel(m.key)}${m.cc ? ' = ' + m.value : m.press ? '' : ' (off)'}${deviceName ? ' — ' + deviceName : ''}`);
+    if (!M.cfg.enabled) return;
+
+    // Learn mode: take the first press (or any CC movement)
+    if (M.learn && (m.press || m.cc)) {
+      const L = M.learn;
+      if (L.kind === 'action') {
+        if (L.id === 'master' && !m.cc) return toast('Master volume needs a fader or knob (CC). Move one on your controller.', true);
+        // One control does one thing: remove it from other actions
+        for (const k of Object.keys(M.cfg.map)) if (M.cfg.map[k] === m.key) delete M.cfg.map[k];
+        M.cfg.map[L.id] = m.key;
+        saveMidiCfg();
+        toast(`${MIDI_ACTIONS.find((a) => a[0] === L.id)[1]} → ${midiLabel(m.key)}`);
+      } else {
+        const c = cueById(L.cueId);
+        if (c) {
+          pushUndo(true);
+          const clash = cues().find((x) => x.midi === m.key && x.id !== c.id);
+          if (clash) {
+            clash.midi = '';
+            renderRow(clash);
+            toast(`Moved ${midiLabel(m.key)} from cue ${clash.number}`);
+          } else toast(`Cue ${c.number} → ${midiLabel(m.key)}`);
+          c.midi = m.key;
+          edited(c, { live: false });
+          syncInspectorValues();
+        }
+      }
+      M.learn = null;
+      renderMidi();
+      document.querySelectorAll('.learning').forEach((el) => el.classList.remove('learning'));
+      if (m.cc) M.cc[m.key] = m.value;
+      return;
+    }
+
+    // Master volume fader
+    if (m.cc && M.cfg.map.master === m.key) {
+      const v = m.value === 0 ? -60 : Math.round((-60 + (m.value / 127) * 66) * 2) / 2;
+      S.show.settings.masterDb = v;
+      $('masterVol').value = v;
+      $('masterVal').textContent = fmtDb(v);
+      engine.setMasterDb(v);
+      markDirty();
+      M.cc[m.key] = m.value;
+      return;
+    }
+
+    // Buttons: note-on, program change, or CC crossing upward through 64
+    let pressed = !!m.press;
+    if (m.cc) {
+      const prev = M.cc[m.key] ?? 0;
+      pressed = m.value >= 64 && prev < 64;
+      M.cc[m.key] = m.value;
+    }
+    if (!pressed) return;
+    const action = Object.keys(M.cfg.map).find((k) => k !== 'master' && M.cfg.map[k] === m.key);
+    if (action) runMidiAction(action);
+    for (const c of cues()) if (c.midi && c.midi === m.key) fireCue(c);
+  }
+
+  function bindMidiInputs() {
+    if (!M.access) return;
+    for (const input of M.access.inputs.values()) {
+      input.onmidimessage = M.cfg.disabled[input.name] ? null : (e) => midiIn(e.data, input.name);
+    }
+  }
+
+  async function initMidi() {
+    if (!navigator.requestMIDIAccess) {
+      M.status = 'unsupported';
+      renderMidi();
+      return;
+    }
+    try {
+      M.access = await navigator.requestMIDIAccess({ sysex: false });
+      M.status = 'ok';
+      M.access.onstatechange = () => {
+        bindMidiInputs();
+        renderMidi();
+      };
+      bindMidiInputs();
+    } catch (e) {
+      M.status = 'denied';
+    }
+    renderMidi();
+  }
+
+  function renderMidi() {
+    const inputs = M.access ? [...M.access.inputs.values()] : [];
+    const active = inputs.filter((i) => !M.cfg.disabled[i.name] && i.state !== 'disconnected');
+    $('btnMidi').classList.toggle('on', M.cfg.enabled && active.length > 0);
+    $('btnMidi').title = M.cfg.enabled ? (active.length ? `MIDI: ${active.map((i) => i.name).join(', ')}` : 'MIDI: no controller connected') : 'MIDI is off';
+    $('midiOn').checked = !!M.cfg.enabled;
+    $('midiDevs').innerHTML =
+      M.status === 'unsupported'
+        ? '<div class="dim">MIDI isn’t available here.</div>'
+        : M.status === 'denied'
+          ? '<div class="dim">MIDI access was blocked.</div>'
+          : inputs.length
+            ? inputs
+                .map(
+                  (i) => `<label class="midi-dev chk"><input type="checkbox" data-dev="${esc(i.name)}" ${M.cfg.disabled[i.name] ? '' : 'checked'} /> ${esc(i.name)}
+                   <span class="dim">${esc(i.manufacturer || '')} ${i.state === 'disconnected' ? '· unplugged' : ''}</span></label>`
+                )
+                .join('')
+            : '<div class="dim">No MIDI controllers found. Plug one in — it appears here automatically.</div>';
+    $('midiMap').innerHTML = MIDI_ACTIONS.map(([id, name]) => {
+      const key = M.cfg.map[id];
+      const learning = M.learn && M.learn.kind === 'action' && M.learn.id === id;
+      return `<span class="act-name">${esc(name)}</span>
+        <span class="assign ${key ? '' : 'none'} ${learning ? 'learning' : ''}">${learning ? 'Press a control…' : key ? esc(midiLabel(key)) : 'Not set'}</span>
+        <button class="btn ghost small" data-map-learn="${id}">${learning ? 'Cancel' : 'Learn'}</button>
+        <button class="btn ghost small" data-map-clear="${id}" ${key ? '' : 'disabled'}>Clear</button>`;
+    }).join('');
+  }
+
+  $('btnMidi').addEventListener('click', () => {
+    renderMidi();
+    openModal('midiModal');
+  });
+  $('midiOn').addEventListener('change', (e) => {
+    M.cfg.enabled = e.target.checked;
+    saveMidiCfg();
+    renderMidi();
+  });
+  $('midiDevs').addEventListener('change', (e) => {
+    const n = e.target.dataset.dev;
+    if (n == null) return;
+    if (e.target.checked) delete M.cfg.disabled[n];
+    else M.cfg.disabled[n] = true;
+    saveMidiCfg();
+    bindMidiInputs();
+    renderMidi();
+  });
+  $('midiMap').addEventListener('click', (e) => {
+    const learn = e.target.closest('[data-map-learn]')?.dataset.mapLearn;
+    const clear = e.target.closest('[data-map-clear]')?.dataset.mapClear;
+    if (learn) {
+      M.learn = M.learn && M.learn.id === learn ? null : { kind: 'action', id: learn };
+      if (M.learn && !M.cfg.enabled) {
+        M.cfg.enabled = true;
+        saveMidiCfg();
+      }
+    }
+    if (clear) {
+      delete M.cfg.map[clear];
+      saveMidiCfg();
+    }
+    renderMidi();
+  });
+  document.querySelectorAll('[data-midi-learn]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const c = sel();
+      if (!c) return;
+      const field = b.parentElement.querySelector('.midi-in');
+      if (M.learn && M.learn.kind === 'cue') {
+        M.learn = null;
+        field.classList.remove('learning');
+        syncInspectorValues();
+        return;
+      }
+      if (M.status !== 'ok') return toast('No MIDI available — plug in a controller first', true);
+      M.learn = { kind: 'cue', cueId: c.id };
+      field.classList.add('learning');
+      field.value = 'Press a pad or button…';
+    })
+  );
+  document.querySelectorAll('[data-midi-clear]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const c = sel();
+      if (!c) return;
+      pushUndo(true);
+      c.midi = '';
+      edited(c, { live: false });
+      syncInspectorValues();
+    })
+  );
+  initMidi();
+
+  // ───────────────────────── Resizable layout ─────────────────────────
+  const LAYOUT_DEFAULTS = { right: 330, insp: 330, ctl: 500, dl: 170, cols: {} };
+  const L = (() => {
+    try {
+      return { ...LAYOUT_DEFAULTS, ...JSON.parse(localStorage.getItem('fc-layout') || '{}') };
+    } catch {
+      return { ...LAYOUT_DEFAULTS };
+    }
+  })();
+  L.cols = L.cols || {};
+  const appEl = $('app');
+
+  function layoutLimits() {
+    const W = window.innerWidth,
+      H = window.innerHeight;
+    return {
+      right: [220, Math.max(240, W - 480)],
+      insp: [150, Math.max(170, H - 330)],
+      ctl: [330, Math.max(340, W - 360)],
+      dl: [60, Math.max(70, $('app').querySelector('.right').offsetHeight - 160)],
+    };
+  }
+  function applyLayout() {
+    const lim = layoutLimits();
+    for (const k of ['right', 'insp', 'ctl', 'dl']) {
+      const v = clamp(L[k], lim[k][0], lim[k][1]);
+      appEl.style.setProperty(`--${k === 'right' ? 'right-w' : k === 'insp' ? 'insp-h' : k === 'ctl' ? 'ctl-w' : 'dl-h'}`, v + 'px');
+    }
+    document.querySelectorAll('.cuelist thead th').forEach((th) => {
+      const k = th.className;
+      if (L.cols[k]) th.style.width = L.cols[k] + 'px';
+      else th.style.width = '';
+    });
+    waveDirty = true;
+    waveBaseKey = '';
+  }
+  const saveLayout = () => localStorage.setItem('fc-layout', JSON.stringify(L));
+
+  document.querySelectorAll('.split').forEach((bar) => {
+    const k = bar.dataset.split;
+    const vertical = bar.classList.contains('split-v');
+    bar.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      bar.setPointerCapture(e.pointerId);
+      const start = vertical ? e.clientX : e.clientY;
+      const startVal = clamp(L[k], ...layoutLimits()[k]);
+      bar.classList.add('dragging');
+      document.body.classList.add('resizing', vertical ? 'col' : 'row');
+      const move = (ev) => {
+        const d = (vertical ? ev.clientX : ev.clientY) - start;
+        // Every panel here grows away from the bar's left/top side
+        L[k] = clamp(startVal - d, ...layoutLimits()[k]);
+        applyLayout();
+      };
+      const up = () => {
+        bar.classList.remove('dragging');
+        document.body.classList.remove('resizing', 'col', 'row');
+        bar.removeEventListener('pointermove', move);
+        bar.removeEventListener('pointerup', up);
+        bar.removeEventListener('pointercancel', up);
+        saveLayout();
+        drawEq();
+      };
+      bar.addEventListener('pointermove', move);
+      bar.addEventListener('pointerup', up);
+      bar.addEventListener('pointercancel', up);
+    });
+    bar.addEventListener('dblclick', () => {
+      L[k] = LAYOUT_DEFAULTS[k];
+      applyLayout();
+      saveLayout();
+    });
+  });
+
+  // Column widths in the cue list
+  const COL_MIN = { 'c-num': 40, 'c-type': 50, 'c-key': 36, 'c-fades': 60, 'c-dur': 60, 'c-follow': 40, 'c-act': 60 };
+  document.querySelectorAll('.cuelist thead th').forEach((th) => {
+    const k = th.className;
+    if (!COL_MIN[k]) return; // the Cue name column stretches to fill
+    const grip = document.createElement('span');
+    grip.className = 'col-grip';
+    grip.title = 'Drag to resize column · double-click to reset';
+    th.appendChild(grip);
+    grip.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      grip.setPointerCapture(e.pointerId);
+      const startX = e.clientX;
+      const startW = th.offsetWidth;
+      grip.classList.add('dragging');
+      document.body.classList.add('resizing', 'col');
+      const move = (ev) => {
+        L.cols[k] = clamp(startW + (ev.clientX - startX), COL_MIN[k], 400);
+        th.style.width = L.cols[k] + 'px';
+      };
+      const up = () => {
+        grip.classList.remove('dragging');
+        document.body.classList.remove('resizing', 'col');
+        grip.removeEventListener('pointermove', move);
+        grip.removeEventListener('pointerup', up);
+        saveLayout();
+      };
+      grip.addEventListener('pointermove', move);
+      grip.addEventListener('pointerup', up);
+    });
+    grip.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      delete L.cols[k];
+      th.style.width = '';
+      saveLayout();
+    });
+  });
+
+  function resetLayout() {
+    Object.assign(L, JSON.parse(JSON.stringify(LAYOUT_DEFAULTS)));
+    saveLayout();
+    applyLayout();
+    drawEq();
+    toast('Panel sizes reset');
+  }
+  $('btnResetLayout').addEventListener('click', resetLayout);
+  if (fc.isDesktop) fc.on('menu:reset-layout', resetLayout);
+  window.addEventListener('resize', applyLayout);
+  applyLayout();
+
   // ───────────────────────── Animation loop ─────────────────────────
   function tick() {
     // Meters
@@ -1959,6 +2347,10 @@
     waveBaseKey = '';
     drawEq();
   }).observe($('inspector'));
+  new ResizeObserver(() => {
+    waveDirty = true;
+    waveBaseKey = '';
+  }).observe($('waveWrap'));
 
   // Browsers need a click before audio can start
   const unlock = () => engine.resume();
@@ -1981,5 +2373,5 @@
   requestAnimationFrame(tick);
 
   // Exposed for testing / debugging
-  window.FCT = { S, engine, addAudioCues, fireCue, go, fadeAll, stopAll, pauseAll, loadShowData, saveShow, undo, startDownload };
+  window.FCT = { S, engine, midiIn, M, L, applyLayout, addAudioCues, fireCue, go, fadeAll, stopAll, pauseAll, loadShowData, saveShow, undo, startDownload };
 })();
