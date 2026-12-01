@@ -194,6 +194,7 @@
   let backupTimer;
   function markDirty() {
     S.dirty = true;
+    if (typeof backupRev !== 'undefined') backupRev++;
     $('dirtyDot').hidden = false;
     clearTimeout(backupTimer);
     backupTimer = setTimeout(saveBackup, 600);
@@ -1777,6 +1778,58 @@
     }
   }
 
+  // ───── Collect show into one folder ─────
+  async function collectShow() {
+    if (!fc.isDesktop) return toast('Collect needs the desktop app');
+    if (!S.showPath) {
+      toast('First choose where to save the show — the Audio folder goes next to it');
+      if (!(await saveShow(true))) return;
+    }
+    const files = cues()
+      .filter((c) => c.type === 'audio' && c.file)
+      .map((c) => ({ id: c.id, file: c.file }));
+    if (!files.length) return toast('No audio files to collect');
+    toast(`Collecting ${files.length} file${files.length === 1 ? '' : 's'}…`);
+    let r;
+    try {
+      r = await fc.collectShow(S.showPath, files);
+    } catch (e) {
+      return toast('Collect failed: ' + e.message, true, 6000);
+    }
+    pushUndo(true);
+    for (const c of cues()) {
+      const np = r.map[c.id];
+      if (!np || np === c.file) continue;
+      const buf = engine.getBuffer(c.file);
+      if (buf) engine.buffers.set(np, buf); // keep the loaded audio, under its new path
+      c.file = np;
+      c.fileName = np.split(/[\\/]/).pop();
+    }
+    await saveShow(false);
+    renderAll();
+    const mb = (r.bytes / 1048576).toFixed(1);
+    toast(
+      `Collected into the Audio folder: ${r.copied} file${r.copied === 1 ? '' : 's'} copied (${mb} MB)${r.missing.length ? ` · ${r.missing.length} missing: ${r.missing.slice(0, 3).join(', ')}` : ''}`,
+      !!r.missing.length,
+      7000
+    );
+  }
+
+  // ───── Automatic backups ─────
+  let backupRev = 0,
+    backedUpRev = 0;
+  async function backupNow() {
+    if (!fc.isDesktop || !fc.backupShow || !cues().length || backupRev === backedUpRev) return;
+    const rev = backupRev;
+    try {
+      await fc.backupShow({ path: S.showPath, data: serialShow() });
+      backedUpRev = rev;
+    } catch (e) {
+      console.warn('backup failed', e);
+    }
+  }
+  setInterval(backupNow, 3 * 60 * 1000);
+
   function newShowCmd() {
     if (S.dirty && !confirm('You have unsaved changes. Start a new show anyway?')) return;
     loadShowData(newShow(), null);
@@ -1996,6 +2049,11 @@
   $('btnRenumber').addEventListener('click', renumber);
   $('btnUndo').addEventListener('click', undo);
   $('btnNew').addEventListener('click', newShowCmd);
+  $('btnCollect').addEventListener('click', () => {
+    closeModals();
+    collectShow();
+  });
+  $('btnBackups').addEventListener('click', () => fc.isDesktop && fc.openBackups(S.showPath));
   $('btnOpen').addEventListener('click', openShow);
   $('btnSave').addEventListener('click', () => saveShow(false));
   $('showMode').addEventListener('change', (e) => {
@@ -2016,6 +2074,8 @@
     fc.on('menu:saveas', () => saveShow(true));
     fc.on('menu:import', importAudio);
     fc.on('menu:youtube', () => openYt());
+    fc.on('menu:collect', () => collectShow());
+    fc.on('menu:backups', () => fc.openBackups(S.showPath));
     fc.on('show:open-path', openShowPath);
     fc.on('app:request-close', async () => {
       if (S.dirty) {

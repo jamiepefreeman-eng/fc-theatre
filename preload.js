@@ -25,6 +25,9 @@ contextBridge.exposeInMainWorld('fc', {
   openShow: () => ipcRenderer.invoke('show:open'),
   openShowPath: (p) => ipcRenderer.invoke('show:open-path', p),
   saveShow: (args) => ipcRenderer.invoke('show:save', args),
+  collectShow: (showPath, files) => ipcRenderer.invoke('show:collect', { showPath, files }),
+  backupShow: (args) => ipcRenderer.invoke('show:backup', args),
+  openBackups: (showPath) => ipcRenderer.invoke('show:open-backups', showPath),
   resolveRel: (showPath, rel) => ipcRenderer.invoke('path:resolve-rel', showPath, rel),
   confirmClose: () => ipcRenderer.invoke('app:confirm-close'),
 
@@ -56,7 +59,7 @@ contextBridge.exposeInMainWorld('fc', {
   // Events from the main process
   on: (channel, fn) => {
     const allowed = [
-      'yt:progress', 'show:open-path', 'app:request-close', 'remote:cmd', 'menu:reset-layout', 'console:event',
+      'yt:progress', 'show:open-path', 'app:request-close', 'remote:cmd', 'menu:reset-layout', 'console:event', 'menu:collect', 'menu:backups',
       'menu:new', 'menu:open', 'menu:save', 'menu:saveas', 'menu:import', 'menu:youtube',
     ];
     if (!allowed.includes(channel)) return;

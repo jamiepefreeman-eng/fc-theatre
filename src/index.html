@@ -432,6 +432,12 @@
       <p class="hint">“Computer’s clock” matches the time shown on this computer, including recent rule changes such as Manitoba staying on UTC−5 all year. If the clock still looks wrong, pick a fixed offset. This setting is saved on this computer.</p>
       <hr />
       <div class="row">
+        <label>Show files</label>
+        <button class="btn ghost" id="btnCollect" title="Copy every audio file into an Audio folder next to the show">Collect show into one folder…</button>
+        <button class="btn ghost" id="btnBackups">Open backups</button>
+      </div>
+      <p class="hint" id="backupHint">Collect copies every cue’s audio into an <b>Audio</b> folder beside the show file, so you can copy that one folder to another computer or a USB stick. Backups are saved every 3 minutes while there are changes; the newest 20 are kept.</p>
+      <div class="row">
         <label>Layout</label>
         <button class="btn ghost" id="btnResetLayout">Reset panel sizes</button>
       </div>

@@ -26,6 +26,8 @@ Live theatre sound-cue playback by **Freeman Creative**. Mac and Windows.
 
   Notches go only to the Main LR EQ bands you allow (4–6 by default). It never touches faders or mutes. **Freeze** stops all changes. The detector ignores the music FC Theatre itself is playing, sung notes with vibrato, speech, piano, glides and noise. Run its tests with `npm test`.
 - **Clock.** The top-bar clock follows the computer's own clock by default, so recent time-zone rule changes are handled. **Settings → Clock** also lets you pick a fixed offset or a named zone, 12- or 24-hour time, and whether to show seconds.
+- **Collect show.** Use **File → Collect Show Into One Folder** (or Settings) to copy every cue's audio into an **Audio** folder next to the show file. Then you can copy that one folder to a client's computer or a USB stick.
+- **Automatic backups.** While there are changes, a backup is saved every 3 minutes to a **Backups** folder next to the show (or into the app's own folder for a show that isn't saved yet). The newest 20 are kept. **File → Open Backups Folder** shows them; open one like any show. Saving is crash-safe: a show file is never left half-written.
 - **Saving.** Shows save as `.fcshow` files. Audio stays where it is on disk. If you keep the audio in a folder next to the show file, you can move the whole folder to another computer.
 
 ## Keyboard

@@ -70,6 +70,9 @@ function buildMenu() {
         { label: 'Save Show', accelerator: 'CmdOrCtrl+S', click: send('menu:save') },
         { label: 'Save Show As…', accelerator: 'CmdOrCtrl+Shift+S', click: send('menu:saveas') },
         { type: 'separator' },
+        { label: 'Collect Show Into One Folder…', click: send('menu:collect') },
+        { label: 'Open Backups Folder', click: send('menu:backups') },
+        { type: 'separator' },
         { label: 'Import Audio…', accelerator: 'CmdOrCtrl+I', click: send('menu:import') },
         { label: 'Import from YouTube…', accelerator: 'CmdOrCtrl+Y', click: send('menu:youtube') },
         { type: 'separator' },
@@ -203,13 +206,91 @@ ipcMain.handle('show:save', async (_e, { path: p, data, saveAs }) => {
     if (r.canceled) return null;
     target = r.filePath;
   }
+  await writeShow(target, data);
+  return target;
+});
+
+// Write a show safely: to a temporary file first, then swap it in, so a crash mid-save never leaves a broken show
+async function writeShow(target, data) {
   // Store media paths relative to the show file too, so a show folder can be moved between computers
   const dir = path.dirname(target);
   for (const c of data.cues || []) {
     if (c.file) c.relFile = path.relative(dir, c.file);
   }
-  await fs.promises.writeFile(target, JSON.stringify(data, null, 2), 'utf8');
+  const tmp = target + '.saving';
+  await fs.promises.writeFile(tmp, JSON.stringify(data, null, 2), 'utf8');
+  await fs.promises.rename(tmp, target);
+}
+
+// ───────── Collect show: copy every audio file into <show folder>/Audio ─────────
+ipcMain.handle('show:collect', async (_e, { showPath, files }) => {
+  const dir = path.join(path.dirname(showPath), 'Audio');
+  await fs.promises.mkdir(dir, { recursive: true });
+  const map = {};
+  const missing = [];
+  let copied = 0,
+    bytes = 0;
+  for (const { id, file } of files) {
+    if (!file) continue;
+    try {
+      await fs.promises.access(file, fs.constants.R_OK);
+    } catch {
+      missing.push(path.basename(file));
+      continue;
+    }
+    if (path.resolve(path.dirname(file)) === path.resolve(dir)) {
+      map[id] = file; // already collected
+      continue;
+    }
+    const st = await fs.promises.stat(file);
+    const ext = path.extname(file);
+    const base = path.basename(file, ext);
+    let dest = path.join(dir, base + ext);
+    for (let n = 2; ; n++) {
+      try {
+        const ds = await fs.promises.stat(dest);
+        if (ds.size === st.size) break; // same file already copied (e.g. two cues share it)
+        dest = path.join(dir, `${base} (${n})${ext}`);
+      } catch {
+        await fs.promises.copyFile(file, dest);
+        copied++;
+        bytes += st.size;
+        break;
+      }
+    }
+    map[id] = dest;
+  }
+  return { map, copied, bytes, missing, dir };
+});
+
+// ───────── Automatic backups ─────────
+function backupDir(showPath) {
+  return showPath ? path.join(path.dirname(showPath), 'Backups') : path.join(app.getPath('userData'), 'Backups');
+}
+ipcMain.handle('show:backup', async (_e, { path: showPath, data }) => {
+  const dir = backupDir(showPath);
+  await fs.promises.mkdir(dir, { recursive: true });
+  const base = (showPath ? path.basename(showPath, '.fcshow') : data.name || 'Untitled Show').replace(/[\\/:*?"<>|]/g, '-');
+  const d = new Date();
+  const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}${String(d.getSeconds()).padStart(2, '0')}`;
+  const target = path.join(dir, `${base} — backup ${stamp}.fcshow`);
+  // Backups keep the same relative paths as the show, so they open from the Backups folder too
+  const copy = JSON.parse(JSON.stringify(data));
+  for (const c of copy.cues || []) if (c.file) c.relFile = path.relative(dir, c.file);
+  await fs.promises.writeFile(target, JSON.stringify(copy, null, 2), 'utf8');
+  // keep the newest 20 for this show
+  const mine = (await fs.promises.readdir(dir)).filter((f) => f.startsWith(`${base} — backup `) && f.endsWith('.fcshow')).sort();
+  for (const old of mine.slice(0, Math.max(0, mine.length - 20))) {
+    try {
+      await fs.promises.unlink(path.join(dir, old));
+    } catch {}
+  }
   return target;
+});
+ipcMain.handle('show:open-backups', async (_e, showPath) => {
+  const dir = backupDir(showPath);
+  await fs.promises.mkdir(dir, { recursive: true });
+  return shell.openPath(dir);
 });
 
 ipcMain.handle('path:resolve-rel', async (_e, showPath, rel) => {
