@@ -2517,7 +2517,43 @@
 
   // ───────────────────────── Sound console & mic scenes ─────────────────────────
   const D = { status: { connected: false }, live: {}, current: null, found: [] };
-  const con = () => S.show.console;
+  // Scenes reference mics by an id (the actor), not the channel number, so a mic swap carries every scene with it.
+  function con() {
+    const c = S.show.console;
+    if (c && !c.v2) {
+      for (const m of c.mics || []) if (!m.id) m.id = 'm' + m.ch + '-' + uid();
+      for (const sc of c.scenes || []) {
+        const on = {};
+        for (const [k, v] of Object.entries(sc.on || {})) {
+          const m = c.mics.find((x) => String(x.ch) === String(k));
+          if (m) on[m.id] = v;
+        }
+        sc.on = on;
+        sc.levels = sc.levels || {};
+      }
+      c.v2 = true;
+    }
+    return c;
+  }
+  const micById = (id) => con().mics.find((m) => m.id === id);
+  const micByCh = (ch) => con().mics.find((m) => m.ch === ch);
+  // X32 / X Air fader law: dB ↔ 0..1
+  function dbToFader(d) {
+    if (d == null) return null;
+    if (d <= -90) return 0;
+    if (d < -60) return (d + 90) / 480;
+    if (d < -30) return (d + 70) / 160;
+    if (d < -10) return (d + 50) / 80;
+    return Math.min(1, (d + 30) / 40);
+  }
+  function faderToDb(f) {
+    if (f <= 0) return -90;
+    if (f >= 0.5) return f * 40 - 30;
+    if (f >= 0.25) return f * 80 - 50;
+    if (f >= 0.0625) return f * 160 - 70;
+    return f * 480 - 90;
+  }
+  const fmtLvl = (d) => (d <= -90 ? '−∞' : (d > 0 ? '+' : '') + (Math.round(d * 2) / 2).toFixed(1));
   const micSceneName = (id) => con().scenes.find((x) => x.id === id)?.name || '';
   const micName = (m) => m.name || `Ch ${m.ch}`;
 
@@ -2551,11 +2587,13 @@
   function micStates(scene) {
     const c = con();
     return c.mics.map((m) => {
-      const v = scene ? scene.on[m.ch] : undefined;
+      const v = scene ? scene.on[m.id] : undefined;
       const on = v != null;
       // DCA: a scene override (1..8) wins, otherwise the mic's own DCA group(s); muted mics leave all DCAs
       const dca = c.useDca ? (on ? (v > 0 ? 1 << (v - 1) : m.dca || 0) : 0) : null;
-      return { ch: m.ch, on, dca };
+      // a level stored for this mic in this scene sets its fader (only when it's on)
+      const lv = scene && on && scene.levels ? scene.levels[m.id] : undefined;
+      return { ch: m.ch, on, dca, fader: lv != null ? dbToFader(lv) : null };
     });
   }
 
@@ -2606,7 +2644,8 @@
     $('micChips').innerHTML = c.mics
       .map((m) => {
         const badge = c.useDca && m.dca ? `<span class="dca-badge">${dcaList().filter((d) => m.dca & (1 << (d.n - 1))).map((d) => d.n).join('+')}</span>` : '';
-        return `<span class="mic-chip ${D.live[m.ch] ? 'on' : ''}" data-ch="${m.ch}" title="Click to turn ${esc(micName(m))} ${D.live[m.ch] ? 'off' : 'on'}${m.dca && c.useDca ? ' · DCA: ' + esc(maskNames(m.dca)) : ''}"><span class="n">${m.ch}</span>${esc(micName(m))}${badge}</span>`;
+        const sw = m.homeCh ? `<span class="swap-badge" title="Swapped from channel ${m.homeCh}">⇄</span>` : '';
+        return `<span class="mic-chip ${D.live[m.ch] ? 'on' : ''}" data-ch="${m.ch}" title="Click to turn ${esc(micName(m))} ${D.live[m.ch] ? 'off' : 'on'}${m.dca && c.useDca ? ' · DCA: ' + esc(maskNames(m.dca)) : ''}${m.homeCh ? ` · swapped from ch ${m.homeCh}` : ''}"><span class="n">${m.ch}</span>${esc(micName(m))}${badge}${sw}</span>`;
       })
       .join('');
     const btn = $('btnConsole');
@@ -2633,6 +2672,7 @@
     $('conBoard').value = c.board;
     if (document.activeElement !== $('conIp')) $('conIp').value = c.ip || '';
     $('conUseDca').checked = !!c.useDca;
+    $('conShowLevels').checked = !!c.showLevels;
     const st = $('conStatus');
     if (D.status.connected) {
       st.textContent = `● Connected — ${[D.status.info?.model, D.status.info?.name].filter(Boolean).join(' · ')}`;
@@ -2663,10 +2703,16 @@
       $('micSetup').innerHTML = '';
       return;
     }
-    const head = `<tr><th class="l">CH</th><th class="l">MIC / CHARACTER</th>${c.useDca ? dcas.map((d) => `<th class="dca-col" title="DCA ${d.n}">${esc(dcaLabel(d.n))}</th>`).join('') : ''}<th></th></tr>`;
+    const used = new Set(c.mics.map((m) => m.ch));
+    const head = `<tr><th class="l">CH</th><th class="l">MIC / CHARACTER</th><th class="l" title="Move this actor to another channel (spare pack). Scenes follow; the channel strip is copied.">SWAP TO</th>${c.useDca ? dcas.map((d) => `<th class="dca-col" title="DCA ${d.n}">${esc(dcaLabel(d.n))}</th>`).join('') : ''}<th></th></tr>`;
+    const swapSel = (m) =>
+      `<select class="swap-sel" data-swap="${m.id}"><option value="">—</option>${m.homeCh ? `<option value="${m.homeCh}">↩ back to ${m.homeCh}</option>` : ''}${Array.from({ length: maxCh() }, (_, i) => i + 1)
+        .filter((n) => !used.has(n) && n !== m.homeCh)
+        .map((n) => `<option value="${n}">ch ${n}</option>`)
+        .join('')}</select>${m.homeCh ? `<span class="swap-note">⇄ from ${m.homeCh}</span>` : ''}`;
     const rows = c.mics
       .map(
-        (m) => `<tr><td class="ch">${m.ch}</td><td class="nm"><input data-setup-name="${m.ch}" value="${esc(m.name || '')}" placeholder="Ch ${m.ch}" /></td>${
+        (m) => `<tr><td class="ch">${m.ch}</td><td class="nm"><input data-setup-name="${m.ch}" value="${esc(m.name || '')}" placeholder="Ch ${m.ch}" /></td><td class="sw">${swapSel(m)}</td>${
           c.useDca ? dcas.map((d) => `<td><input type="checkbox" data-mic-dca="${m.ch}:${d.n}" ${m.dca & (1 << (d.n - 1)) ? 'checked' : ''} /></td>`).join('') : ''
         }<td><button class="x" data-mic-del="${m.ch}" title="Remove this mic">✕</button></td></tr>`
       )
@@ -2705,14 +2751,27 @@
       renderSceneGrid();
     }
   });
+  $('micSetup').addEventListener('change', (e) => {
+    const sw = e.target.dataset.swap;
+    if (sw && e.target.value) swapMic(sw, Number(e.target.value));
+  });
+  $('conShowLevels').addEventListener('change', (e) => {
+    con().showLevels = e.target.checked;
+    markDirty();
+    renderSceneGrid();
+  });
   $('micSetup').addEventListener('click', (e) => {
     const del = e.target.closest('[data-mic-del]');
     if (!del) return;
     const ch = Number(del.dataset.micDel);
     if (!confirm(`Stop controlling channel ${ch}? It will be removed from every scene.`)) return;
     pushUndo(true);
+    const gone = micByCh(ch);
     con().mics = con().mics.filter((m) => m.ch !== ch);
-    con().scenes.forEach((sc) => delete sc.on[ch]);
+    con().scenes.forEach((sc) => {
+      delete sc.on[gone?.id];
+      if (sc.levels) delete sc.levels[gone?.id];
+    });
     conChanged();
     renderConsoleModal();
   });
@@ -2727,6 +2786,53 @@
     for (const d of dcaList()) if (d.name) await fc.consoleSetDcaName(d.n, d.name);
     toast('DCA names sent to the console');
   });
+
+  // ───── Mic swaps: move an actor to another channel mid-show ─────
+  async function swapMic(micId, newCh) {
+    const c = con();
+    const m = micById(micId);
+    if (!m || !newCh || newCh === m.ch) return;
+    if (c.mics.some((x) => x.ch === newCh)) return toast(`Channel ${newCh} is already in use`, true);
+    const oldCh = m.ch;
+    const back = m.homeCh && newCh === m.homeCh;
+    if (D.status.connected && !confirm(`Move ${micName(m)} from channel ${oldCh} to channel ${newCh}?\n\nTheir name, EQ, low cut, gate, compressor, fader and monitor sends are copied to channel ${newCh}, every scene follows, and channel ${oldCh} is muted.`)) return renderMicSetup();
+    pushUndo(true);
+    const wasOn = !!D.live[oldCh];
+    let copied = 0;
+    if (D.status.connected) copied = (await fc.consoleCopyChannel(oldCh, newCh)).copied || 0;
+    m.homeCh = back ? undefined : m.homeCh || oldCh;
+    if (back) delete m.homeCh;
+    m.ch = newCh;
+    // old channel: off and out of every DCA; new channel: as the actor was
+    const states = [{ ch: oldCh, on: false, dca: c.useDca ? 0 : null }, { ch: newCh, on: wasOn, dca: c.useDca ? (wasOn ? m.dca || 0 : 0) : null }];
+    await sendMicStates(states, 'Mic swap');
+    markDirty();
+    renderMicSetup();
+    renderSceneGrid();
+    renderMicsPanel();
+    toast(`${micName(m)} moved to channel ${newCh}${D.status.connected ? ` — ${copied} channel settings copied` : ' (console not connected — only the show was updated)'}`, !D.status.connected, 6000);
+  }
+
+  // ───── Capture levels: store the console's current faders in a scene ─────
+  function captureLevels(sceneId) {
+    const c = con();
+    const sc = c.scenes.find((x) => x.id === sceneId);
+    if (!sc) return;
+    if (!D.status.connected) return toast('Connect to the console first', true);
+    const mics = c.mics.filter((m) => sc.on[m.id] != null);
+    if (!mics.length) return toast('Turn some mics on in this scene first', true);
+    pushUndo(true);
+    D.capture = { sceneId, got: 0 };
+    fc.consoleQueryFaders(mics.map((m) => m.ch));
+    setTimeout(() => {
+      const n = D.capture ? D.capture.got : 0;
+      D.capture = null;
+      c.showLevels = true;
+      markDirty();
+      renderSceneGrid();
+      toast(n ? `Captured ${n} fader level${n === 1 ? '' : 's'} into “${sc.name}”` : 'The console didn’t answer — try again', !n);
+    }, 700);
+  }
 
   function renderSceneGrid() {
     const c = con();
@@ -2745,18 +2851,21 @@
       .map((sc, i) => {
         const cells = c.mics
           .map((m) => {
-            const v = sc.on[m.ch];
+            const v = sc.on[m.id];
             const on = v != null;
             const selHtml =
               on && c.useDca
-                ? `<select data-dca="${sc.id}:${m.ch}" title="DCA in this scene. Auto = the mic's own group (${esc(maskNames(m.dca || 0) || 'none')})"><option value="0">Auto</option>${Array.from({ length: dcaMax }, (_, k) => `<option value="${k + 1}" ${v === k + 1 ? 'selected' : ''}>${k + 1}</option>`).join('')}</select>`
+                ? `<select data-dca="${sc.id}:${m.id}" title="DCA in this scene. Auto = the mic's own group (${esc(maskNames(m.dca || 0) || 'none')})"><option value="0">Auto</option>${Array.from({ length: dcaMax }, (_, k) => `<option value="${k + 1}" ${v === k + 1 ? 'selected' : ''}>${k + 1}</option>`).join('')}</select>`
                 : '';
-            return `<td class="cell ${on ? 'on' : ''} ${selHtml ? 'has-sel' : ''}" data-cell="${sc.id}:${m.ch}">${selHtml}</td>`;
+            const lv = sc.levels ? sc.levels[m.id] : undefined;
+            const lvlHtml = on && c.showLevels ? `<input class="lvl-in" data-lvl="${sc.id}:${m.id}" value="${lv != null ? fmtLvl(lv) : ''}" placeholder="—" title="Fader level (dB) for this mic in this scene. Blank = leave the fader alone." />` : '';
+            return `<td class="cell ${on ? 'on' : ''} ${selHtml || lvlHtml ? 'has-sel' : ''}" data-cell="${sc.id}:${m.id}">${selHtml}${lvlHtml}</td>`;
           })
           .join('');
         return `<tr><td class="sc-name ${D.current === sc.id ? 'current' : ''}">
           <button class="row-btn" data-sc-fire="${sc.id}" title="Send this scene to the console now">▶</button>
           <input data-sc-name="${sc.id}" value="${esc(sc.name)}" />
+          <button class="row-btn" data-sc-cap="${sc.id}" title="Capture levels: store the console's current fader levels for this scene's mics">⤓</button>
           <button class="row-btn" data-sc-up="${i}" title="Move up">↑</button>
           <button class="row-btn" data-sc-dup="${sc.id}" title="Duplicate">⧉</button>
           <button class="row-btn" data-sc-del="${sc.id}" title="Delete scene">✕</button></td>${cells}</tr>`;
@@ -2840,7 +2949,7 @@
     if (!chs.length) return toast(`Type channel numbers, e.g. 1-12 (1–${maxCh()})`, true);
     pushUndo(true);
     const have = new Set(con().mics.map((m) => m.ch));
-    chs.forEach((ch) => !have.has(ch) && con().mics.push({ ch, name: '' }));
+    chs.forEach((ch) => !have.has(ch) && con().mics.push({ id: 'm' + ch + '-' + uid(), ch, name: '' }));
     con().mics.sort((a, b) => a.ch - b.ch);
     $('conAddCh').value = '';
     conChanged();
@@ -2858,7 +2967,7 @@
   $('btnConAddScene').addEventListener('click', () => {
     pushUndo(true);
     const n = con().scenes.length + 1;
-    con().scenes.push({ id: uid(), name: `Scene ${n}`, on: {} });
+    con().scenes.push({ id: uid(), name: `Scene ${n}`, on: {}, levels: {} });
     conChanged();
     renderSceneGrid();
     const inputs = $('sceneGridWrap').querySelectorAll('[data-sc-name]');
@@ -2868,22 +2977,23 @@
   const gw = $('sceneGridWrap');
   gw.addEventListener('click', (e) => {
     const t = e.target;
-    if (t.closest('select')) return;
+    if (t.closest('select') || t.closest('input')) return;
     const cell = t.closest('[data-cell]');
     const d = (k) => t.closest(`[data-${k}]`)?.dataset;
     const c = con();
     if (cell) {
-      const [id, ch] = cell.dataset.cell.split(':');
+      const [id, micId] = cell.dataset.cell.split(':');
       const sc = c.scenes.find((x) => x.id === id);
       pushUndo(true);
-      if (sc.on[ch] != null) delete sc.on[ch];
-      else sc.on[ch] = 0;
+      if (sc.on[micId] != null) delete sc.on[micId];
+      else sc.on[micId] = 0;
       markDirty();
       renderSceneGrid();
       if (D.current === id) applyMicScene(id);
       return;
     }
     if (d('sc-fire')) return applyMicScene(d('sc-fire').scFire), renderSceneGrid();
+    if (d('sc-cap')) return captureLevels(d('sc-cap').scCap);
     if (d('sc-del')) {
       const id = d('sc-del').scDel;
       const used = cues().filter((x) => x.micScene === id).length;
@@ -2899,7 +3009,7 @@
     if (d('sc-dup')) {
       const src = c.scenes.find((x) => x.id === d('sc-dup').scDup);
       pushUndo(true);
-      c.scenes.splice(c.scenes.indexOf(src) + 1, 0, { id: uid(), name: src.name + ' copy', on: { ...src.on } });
+      c.scenes.splice(c.scenes.indexOf(src) + 1, 0, { id: uid(), name: src.name + ' copy', on: { ...src.on }, levels: { ...(src.levels || {}) } });
       conChanged();
       renderSceneGrid();
       return;
@@ -2917,8 +3027,12 @@
       const ch = Number(d('mic-del').micDel);
       if (!confirm(`Stop controlling channel ${ch}? It will be removed from every scene.`)) return;
       pushUndo(true);
+      const gone = micByCh(ch);
       c.mics = c.mics.filter((m) => m.ch !== ch);
-      c.scenes.forEach((sc) => delete sc.on[ch]);
+      c.scenes.forEach((sc) => {
+        delete sc.on[gone?.id];
+        if (sc.levels) delete sc.levels[gone?.id];
+      });
       conChanged();
       renderSceneGrid();
     }
@@ -2926,10 +3040,24 @@
   gw.addEventListener('change', (e) => {
     const t = e.target;
     const c = con();
-    if (t.dataset.dca) {
-      const [id, ch] = t.dataset.dca.split(':');
+    if (t.dataset.lvl) {
+      const [id, micId] = t.dataset.lvl.split(':');
+      const sc = c.scenes.find((x) => x.id === id);
+      sc.levels = sc.levels || {};
       pushUndo(true);
-      c.scenes.find((x) => x.id === id).on[ch] = Number(t.value);
+      const raw = t.value.trim().replace('−', '-');
+      if (raw === '') delete sc.levels[micId];
+      else if (/^-?inf|∞/i.test(raw)) sc.levels[micId] = -90;
+      else if (!isNaN(parseFloat(raw))) sc.levels[micId] = clamp(parseFloat(raw), -90, 10);
+      markDirty();
+      t.value = sc.levels[micId] != null ? fmtLvl(sc.levels[micId]) : '';
+      if (D.current === id) applyMicScene(id);
+      return;
+    }
+    if (t.dataset.dca) {
+      const [id, micId] = t.dataset.dca.split(':');
+      pushUndo(true);
+      c.scenes.find((x) => x.id === id).on[micId] = Number(t.value);
       markDirty();
       if (D.current === id) applyMicScene(id);
     } else if (t.dataset.scName) {
@@ -2957,6 +3085,16 @@
         if (D.live[ev.ch] !== ev.on) {
           D.live[ev.ch] = ev.on;
           renderMicsPanel();
+        }
+      } else if (ev.type === 'fader') {
+        if (D.capture) {
+          const sc = con().scenes.find((x) => x.id === D.capture.sceneId);
+          const m = micByCh(ev.ch);
+          if (sc && m && sc.on[m.id] != null) {
+            sc.levels = sc.levels || {};
+            sc.levels[m.id] = Math.round(faderToDb(ev.value) * 2) / 2;
+            D.capture.got++;
+          }
         }
       } else if (ev.type === 'dcaName') {
         const d = dcaList().find((x) => x.n === ev.dca);
@@ -3463,5 +3601,5 @@
   requestAnimationFrame(tick);
 
   // Exposed for testing / debugging
-  window.FCT = { S, engine, D, dcaList, toast, markDirty, openModal, closeModals, micSceneName, esc, fmtHz, fc, applyMicScene, midiIn, M, L, applyLayout, addAudioCues, fireCue, go, fadeAll, stopAll, pauseAll, loadShowData, saveShow, undo, startDownload };
+  window.FCT = { S, engine, D, dcaList, swapMic, captureLevels, con, dbToFader, faderToDb, toast, markDirty, openModal, closeModals, micSceneName, esc, fmtHz, fc, applyMicScene, midiIn, M, L, applyLayout, addAudioCues, fireCue, go, fadeAll, stopAll, pauseAll, loadShowData, saveShow, undo, startDownload };
 })();

@@ -51,6 +51,8 @@ contextBridge.exposeInMainWorld('fc', {
   consoleDiscover: () => ipcRenderer.invoke('console:discover'),
   consoleQuery: (channels) => ipcRenderer.invoke('console:query', channels),
   consoleApply: (states) => ipcRenderer.invoke('console:apply', states),
+  consoleQueryFaders: (chs) => ipcRenderer.invoke('console:query-faders', chs),
+  consoleCopyChannel: (from, to) => ipcRenderer.invoke('console:copy-channel', from, to),
   consoleMainEq: (band, p) => ipcRenderer.invoke('console:main-eq', band, p),
   consoleMainEqClear: (band) => ipcRenderer.invoke('console:main-eq-clear', band),
   consoleQueryDcas: (count) => ipcRenderer.invoke('console:query-dcas', count),

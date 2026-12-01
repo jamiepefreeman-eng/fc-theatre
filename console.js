@@ -68,7 +68,7 @@ function parseOsc(buf) {
         args.push(null);
       }
     }
-    return { address, args };
+    return { address, args, types: types.slice(1) };
   } catch {
     return null;
   }
@@ -200,14 +200,49 @@ class ConsoleLink {
     return this.connected;
   }
 
-  // states: [{ ch, on: bool, dca?: bitmask|null }]
+  // states: [{ ch, on: bool, dca?: bitmask|null, fader?: 0..1|null }]
   apply(states) {
     if (!this.ip) return false;
     for (const st of states) {
-      this._send(`/ch/${ch2(st.ch)}/mix/on`, [st.on ? 1 : 0]);
+      if (st.fader != null) this._send(`/ch/${ch2(st.ch)}/mix/fader`, [{ f: Math.min(1, Math.max(0, st.fader)) }]);
+      if (st.on != null) this._send(`/ch/${ch2(st.ch)}/mix/on`, [st.on ? 1 : 0]);
       if (st.dca != null) this._send(`/ch/${ch2(st.ch)}/grp/dca`, [st.dca]);
     }
     return this.connected;
+  }
+
+  queryFaders(channels) {
+    for (const n of channels) this._send(`/ch/${ch2(n)}/mix/fader`);
+  }
+
+  // ── Copy a channel strip (for mic swaps): ask the console for each setting on `from`,
+  // then send the same values to `to`. Settings the desk doesn't have simply don't reply.
+  channelPaths() {
+    const p = ['config/name', 'config/color', 'config/icon', 'preamp/hpon', 'preamp/hpf', 'preamp/invert', 'grp/mute', 'mix/fader', 'mix/pan', 'mix/st', 'mix/mono', 'mix/mlevel'];
+    for (const k of ['on', 'mode', 'thr', 'range', 'attack', 'hold', 'release', 'keysrc']) p.push(`gate/${k}`);
+    for (const k of ['on', 'mode', 'det', 'env', 'thr', 'ratio', 'knee', 'mgain', 'attack', 'hold', 'release', 'pos', 'mix', 'auto']) p.push(`dyn/${k}`);
+    p.push('eq/on');
+    for (let b = 1; b <= 4; b++) for (const k of ['type', 'f', 'g', 'q']) p.push(`eq/${b}/${k}`);
+    const buses = this.type === 'xair' ? 6 : 16; // monitor / aux sends
+    for (let b = 1; b <= buses; b++) for (const k of ['on', 'level', 'pan', 'type']) p.push(`mix/${ch2(b)}/${k}`);
+    return p;
+  }
+
+  copyChannel(from, to, waitMs = 600) {
+    return new Promise((resolve) => {
+      if (!this.ip) return resolve({ copied: 0 });
+      const got = new Map();
+      this._capture = { prefix: `/ch/${ch2(from)}/`, got };
+      for (const rel of this.channelPaths()) this._send(`/ch/${ch2(from)}/${rel}`);
+      setTimeout(() => {
+        this._capture = null;
+        for (const [rel, m] of got) {
+          const args = m.args.map((v, i) => (m.types[i] === 'f' ? { f: v } : v));
+          this._send(`/ch/${ch2(to)}/${rel}`, args);
+        }
+        resolve({ copied: got.size });
+      }, waitMs);
+    });
   }
 
   // Broadcast /xinfo on both ports and collect replies for ~1.2 s
@@ -265,9 +300,14 @@ class ConsoleLink {
     }
     if (rinfo.address !== this.ip) return;
     this.lastReply = Date.now();
+    if (this._capture && m.address.startsWith(this._capture.prefix) && m.args.length) {
+      this._capture.got.set(m.address.slice(this._capture.prefix.length), m);
+    }
     let r;
     if ((r = m.address.match(/^\/ch\/(\d\d)\/config\/name$/))) {
       this.onEvent({ type: 'name', ch: Number(r[1]), name: m.args[0] || '' });
+    } else if ((r = m.address.match(/^\/ch\/(\d\d)\/mix\/fader$/))) {
+      this.onEvent({ type: 'fader', ch: Number(r[1]), value: m.args[0] });
     } else if ((r = m.address.match(/^\/ch\/(\d\d)\/mix\/on$/))) {
       this.onEvent({ type: 'on', ch: Number(r[1]), on: !!m.args[0] });
     } else if ((r = m.address.match(/^\/dca\/(\d)\/config\/name$/))) {

@@ -512,3 +512,12 @@ body.resizing.row { cursor: row-resize !important; }
   .brand-sub { display: none; }
   .file-btns { display: none; }
 }
+
+/* ───── Mic swaps + scene levels ───── */
+.swap-sel { width: 92px; padding: 2px 4px !important; font-size: 11px; }
+.swap-note { font-size: 11px; color: var(--amber); margin-left: 6px; white-space: nowrap; }
+.mic-setup td.sw { text-align: left; white-space: nowrap; }
+.swap-badge { color: var(--amber); margin-left: 4px; }
+.cell .lvl-in { width: 46px; font-size: 11px; font-family: var(--mono); text-align: center; padding: 1px 2px !important; background: #1d2b22 !important; border: 1px solid #2f5a3d !important; color: #bff0cf; border-radius: 4px; }
+.cell select + .lvl-in { margin-top: 2px; }
+.cell.has-sel { padding: 3px 2px !important; }
