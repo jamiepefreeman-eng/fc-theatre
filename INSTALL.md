@@ -31,6 +31,12 @@ Connect the console's network port to the same network as this computer, then
 click **Console → Find**. On a Mac, if FC Theatre asks to find devices on your
 local network, click **Allow**.
 
+## Anti-feedback
+Route the X32's Main L/R to the first two USB card outputs, or into an audio
+interface, then choose that input in **Feedback → Listen to**. On a Mac, allow
+FC Theatre to use the audio input when asked. Try the **Practice room** first to
+see how it works without touching your desk.
+
 ## Updating
 Download the newer installer and install it over the old one. Show files are kept.
 

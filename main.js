@@ -115,7 +115,19 @@ app.whenReady().then(() => {
   // Allow Web MIDI (USB MIDI controllers) and audio output selection in the app window
   const { session } = require('electron');
   const allowed = new Set(['midi', 'midiSysex', 'speaker-selection', 'media']);
-  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(allowed.has(perm)));
+  session.defaultSession.setPermissionRequestHandler(async (_wc, perm, cb) => {
+    if (!allowed.has(perm)) return cb(false);
+    // macOS also asks the person once for audio input (used by the anti-feedback engine)
+    if (perm === 'media' && isMac) {
+      const { systemPreferences } = require('electron');
+      try {
+        if (systemPreferences.getMediaAccessStatus('microphone') !== 'granted') {
+          return cb(await systemPreferences.askForMediaAccess('microphone'));
+        }
+      } catch {}
+    }
+    cb(true);
+  });
   session.defaultSession.setPermissionCheckHandler((_wc, perm) => allowed.has(perm));
   buildMenu();
   createWindow();
@@ -470,6 +482,8 @@ ipcMain.handle('console:status', () => desk.status());
 ipcMain.handle('console:discover', () => desk.discover());
 ipcMain.handle('console:query', (_e, channels) => desk.queryChannels(channels || []));
 ipcMain.handle('console:apply', (_e, states) => desk.apply(states || []));
+ipcMain.handle('console:main-eq', (_e, band, p) => desk.setMainEqBand(band, p));
+ipcMain.handle('console:main-eq-clear', (_e, band) => desk.clearMainEqBand(band));
 ipcMain.handle('console:query-dcas', (_e, count) => desk.queryDcas(count || 8));
 ipcMain.handle('console:set-dca-name', (_e, n, name) => desk.setDcaName(n, name));
 

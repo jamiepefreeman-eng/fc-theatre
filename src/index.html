@@ -40,6 +40,7 @@
           </div>
         </div>
 
+        <button class="btn remote-btn" id="btnFeedback" title="Anti-feedback"><span class="rdot" id="fbDot"></span>Feedback</button>
         <button class="btn remote-btn" id="btnConsole" title="Sound console (X32 / M32 / X Air) and mic scenes"><span class="rdot" id="consoleDot"></span>Console</button>
         <button class="btn remote-btn" id="btnMidi" title="MIDI controller setup"><span class="rdot" id="midiDot"></span>MIDI</button>
         <button class="btn remote-btn" id="btnRemote" title="Control FC Theatre from a phone or tablet"><span class="rdot" id="remoteDot"></span>Remote</button>
@@ -129,6 +130,22 @@
             <button class="row-btn" id="btnMicsAllOff" title="Mute every actor mic">All off</button>
           </div>
           <div class="mic-chips" id="micChips"></div>
+        </div>
+        <div class="fb-strip" id="fbStrip" hidden>
+          <div class="panel-title">FEEDBACK <span class="fb-mode-tag" id="fbStripMode">SUGGEST</span>
+            <span class="grow"></span>
+            <button class="row-btn" id="fbStripFreeze" title="Stop all automatic changes">Freeze</button>
+            <button class="row-btn" id="fbStripOpen" title="Open the feedback window">⤢</button>
+          </div>
+          <div class="fb-strip-body">
+            <canvas id="fbMini" class="fb-mini"></canvas>
+            <div class="fb-alert" id="fbAlert" hidden>
+              <span class="fb-alert-text" id="fbAlertText"></span>
+              <button class="btn small fb-apply" id="fbAlertApply">Notch it</button>
+              <button class="row-btn" id="fbAlertIgnore" title="Ignore">✕</button>
+            </div>
+            <div class="fb-strip-info" id="fbStripInfo"></div>
+          </div>
         </div>
         <div class="panel-title">NOW PLAYING <span id="activeCount" class="pill">0</span></div>
         <div class="active-list" id="activeList">
@@ -446,6 +463,69 @@
     </div>
   </div>
 
+  <!-- ───────── Feedback modal ───────── -->
+  <div class="modal fb-modal-wrap" id="fbModal" hidden>
+    <div class="modal-card fb-card">
+      <div class="modal-head">
+        <h3>〰 Anti-feedback</h3>
+        <div class="seg" id="fbModeSeg">
+          <button data-mode="off">Off</button>
+          <button data-mode="suggest" title="Shows each ring; you press Notch it">Suggest</button>
+          <button data-mode="live" title="Cuts rings automatically within safe limits">Live</button>
+          <button data-mode="ringout" title="Tech rehearsal: raise the mics slowly; notches are kept and saved with the current mic scene">Ring-out</button>
+        </div>
+        <span class="grow"></span>
+        <label class="chk fb-freeze"><input type="checkbox" id="fbFreeze" /> Freeze</label>
+        <button class="btn icon ghost" data-close>✕</button>
+      </div>
+      <div class="fb-grid">
+        <div class="fb-main">
+          <canvas id="fbSpectrum" class="fb-spectrum"></canvas>
+          <div class="fb-legend"><span class="lg warn">● warning</span><span class="lg bad">● feedback</span><span class="lg notch">▼ notch on the desk</span><span class="lg ref">— our playback</span><span class="grow"></span><span class="dim" id="fbStatusLine"></span></div>
+          <div class="fb-lists">
+            <div>
+              <div class="dim small-cap">NOTCHES ON MAIN LR</div>
+              <div id="fbNotches" class="fb-table"></div>
+              <div class="row" style="margin-top:8px">
+                <button class="btn ghost small" id="fbClearLive">Clear live notches</button>
+                <button class="btn ghost small" id="fbClearAll">Clear all</button>
+              </div>
+            </div>
+            <div>
+              <div class="dim small-cap">LOG</div>
+              <div id="fbLog" class="fb-log"></div>
+            </div>
+          </div>
+        </div>
+        <div class="fb-side">
+          <div class="dim small-cap">LISTEN TO</div>
+          <select id="fbDevice"></select>
+          <div class="row" style="margin-top:6px">
+            <label style="width:auto">Channel</label>
+            <select id="fbChannel"><option value="sum">L + R</option><option value="0">Left (1)</option><option value="1">Right (2)</option></select>
+          </div>
+          <div class="fb-meter"><div class="fb-meter-fill" id="fbInMeter"></div></div>
+          <p class="hint">Send the console’s Main LR to this computer: on an X32, route Main L/R to the first two USB card outputs, or feed an interface such as a Focusrite.</p>
+
+          <div class="fb-sim" id="fbSim" hidden>
+            <div class="dim small-cap">PRACTICE ROOM</div>
+            <div class="row"><label style="width:auto">Mic level</label><input type="range" id="fbSimGain" min="0" max="100" step="1" value="35" class="fader-h" /><span class="mono" id="fbSimGainV"></span></div>
+            <label class="chk"><input type="checkbox" id="fbSimListen" /> Let me hear the room (quietly)</label>
+            <p class="hint">A simulated room with real feedback. Raise the mic level until it rings, and watch the engine find and notch it. Your cues play into the room too.</p>
+          </div>
+
+          <div class="dim small-cap" style="margin-top:12px">SENSITIVITY</div>
+          <div class="row"><span class="dim" style="font-size:11px">calm</span><input type="range" id="fbSens" min="0" max="1" step="0.05" class="fader-h" /><span class="dim" style="font-size:11px">keen</span></div>
+
+          <div class="dim small-cap" style="margin-top:12px">MAIN LR EQ BANDS IT MAY USE</div>
+          <div class="fb-bands" id="fbBands"></div>
+          <p class="hint">FC Theatre only ever writes to these bands, and never touches faders or mutes. Notches are narrow (Q 9), start at −3 dB and go no deeper than −12 dB.</p>
+          <div class="fb-desk" id="fbDesk"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ───────── Console modal ───────── -->
   <div class="modal" id="consoleModal" hidden>
     <div class="modal-card console-card">
@@ -567,6 +647,8 @@
 
   <script src="qr.js"></script>
   <script src="engine.js"></script>
+  <script src="feedback/fb-core.js"></script>
   <script src="app.js"></script>
+  <script src="feedback/fb-ui.js"></script>
 </body>
 </html>

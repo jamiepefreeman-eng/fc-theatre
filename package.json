@@ -1,7 +1,7 @@
 {
   "name": "fc-theatre",
   "productName": "FC Theatre",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Live theatre sound cue playback by Freeman Creative",
   "author": "Freeman Creative",
   "license": "UNLICENSED",
@@ -10,7 +10,8 @@
     "start": "electron .",
     "dist": "electron-builder",
     "dist:mac": "electron-builder --mac",
-    "dist:win": "electron-builder --win"
+    "dist:win": "electron-builder --win",
+    "test": "node test/fb-core.test.js"
   },
   "devDependencies": {
     "electron": "^37.2.0",
@@ -51,7 +52,8 @@
         }
       ],
       "extendInfo": {
-        "NSLocalNetworkUsageDescription": "FC Theatre talks to your sound console and to phones or tablets used as remotes on your local network."
+        "NSLocalNetworkUsageDescription": "FC Theatre talks to your sound console and to phones or tablets used as remotes on your local network.",
+        "NSMicrophoneUsageDescription": "FC Theatre listens to your mixer's main output (through the USB card or an audio interface) to find and stop feedback."
       }
     },
     "win": {

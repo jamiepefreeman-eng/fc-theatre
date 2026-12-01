@@ -173,6 +173,33 @@ class ConsoleLink {
     this._send(`/dca/${n}/config/name`, [String(name || '').slice(0, 12)]);
   }
 
+  // ── Main LR parametric EQ (used by the anti-feedback engine) ──
+  // X32/M32: /main/st/eq/<band>/…   X Air: /lr/eq/<band>/…   (6 bands on both)
+  // Values are sent as 0..1 floats:
+  //   frequency: log scale 20 Hz – 20 kHz · gain: linear −15…+15 dB · Q: log scale 10 → 0.3
+  _mainEqBase() {
+    return this.type === 'xair' ? '/lr/eq' : '/main/st/eq';
+  }
+  setMainEqBand(band, { f, gain, q, type = 2 }) {
+    if (!this.ip || band < 1 || band > 6) return false;
+    const base = `${this._mainEqBase()}/${band}`;
+    const fN = Math.min(1, Math.max(0, Math.log(f / 20) / Math.log(1000)));
+    const gN = Math.min(1, Math.max(0, (gain + 15) / 30));
+    const qN = Math.min(1, Math.max(0, Math.log(10 / q) / Math.log(10 / 0.3)));
+    this._send(`${this._mainEqBase()}/on`, [1]);
+    this._send(`${base}/type`, [type]); // 2 = PEQ
+    this._send(`${base}/f`, [{ f: fN }]);
+    this._send(`${base}/q`, [{ f: qN }]);
+    this._send(`${base}/g`, [{ f: gN }]);
+    return this.connected;
+  }
+  // Flatten a band we used (0 dB) so it no longer affects the sound
+  clearMainEqBand(band) {
+    if (!this.ip || band < 1 || band > 6) return false;
+    this._send(`${this._mainEqBase()}/${band}/g`, [{ f: 0.5 }]);
+    return this.connected;
+  }
+
   // states: [{ ch, on: bool, dca?: bitmask|null }]
   apply(states) {
     if (!this.ip) return false;

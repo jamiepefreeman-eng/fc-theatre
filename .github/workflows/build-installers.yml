@@ -40,6 +40,9 @@ jobs:
       - name: Install packages
         run: npm install --no-audit --no-fund
 
+      - name: Test the anti-feedback detector
+        run: npm test
+
       - name: Build installer
         run: npx electron-builder --publish never
         env:

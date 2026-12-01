@@ -79,6 +79,7 @@
       name: 'Untitled Show',
       settings: { masterDb: 0, outputDeviceId: '', panicFade: 2, defFadeIn: 0, defFadeOut: 0, autoAdvance: true },
       console: { board: 'x32', ip: '', useDca: false, mics: [], scenes: [], dcas: [] },
+      feedback: { sets: {} }, // notch sets rung out per mic scene
       cues: [],
     };
   }
@@ -407,6 +408,7 @@
     b.classList.add('flash');
     setTimeout(() => b.classList.remove('flash'), 140);
     fireCue(c);
+    if (window.FCFeedback) window.FCFeedback.onGo();
     if (S.show.settings.autoAdvance !== false) {
       // Skip past any cues that will auto-continue/follow from this one
       let i = cueIndex(c.id);
@@ -1715,7 +1717,7 @@
     if (!data || !Array.isArray(data.cues)) throw new Error('Not an FC Theatre show file');
     stopAll();
     const def = newShow();
-    S.show = { ...def, ...data, settings: { ...def.settings, ...(data.settings || {}) }, console: { ...def.console, ...(data.console || {}) } };
+    S.show = { ...def, ...data, settings: { ...def.settings, ...(data.settings || {}) }, console: { ...def.console, ...(data.console || {}) }, feedback: { sets: {}, ...(data.feedback || {}) } };
     S.show.cues.forEach((c) => {
       if (c.type === 'audio' && !c.eq) c.eq = defaultEq();
     });
@@ -2222,6 +2224,7 @@
       standby: sb ? { id: sb.id, number: sb.number, label: cueLabel(sb), notes: sb.notes || '' } : null,
       paused: engine.anyPaused(),
       masterDb: S.show.settings.masterDb,
+      fb: window.FCFeedback ? window.FCFeedback.remoteState() : null,
       active: [...engine.instances.values()].map((i) => {
         const c = cueById(i.cueId) || i.cue;
         const len = i.length;
@@ -2290,6 +2293,12 @@
         break;
       case 'prev':
         moveStandby(-1);
+        break;
+      case 'fbApply':
+        if (window.FCFeedback) window.FCFeedback.applySuggestion();
+        break;
+      case 'fbFreeze':
+        if (window.FCFeedback) window.FCFeedback.toggleFreeze();
         break;
       case 'master': {
         const v = clamp(Number(cmd.value) || 0, -60, 6);
@@ -2504,6 +2513,7 @@
     if (!scene) return;
     D.current = id;
     sendMicStates(micStates(scene), scene.name);
+    if (window.FCFeedback) window.FCFeedback.onScene(id);
   }
 
   function fillMicSceneSelects(c) {
@@ -2933,6 +2943,8 @@
     ['prev', 'Standby: previous cue'],
     ['preview', 'Preview selected cue'],
     ['master', 'Master volume (fader / knob)'],
+    ['fbApply', 'Feedback: notch the warning'],
+    ['fbFreeze', 'Feedback: freeze / unfreeze'],
   ];
   const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
   const M = {
@@ -2997,6 +3009,10 @@
         return moveStandby(-1);
       case 'preview':
         return sel() && fireCue(sel(), { preview: sel().type === 'audio' });
+      case 'fbApply':
+        return window.FCFeedback && window.FCFeedback.applySuggestion();
+      case 'fbFreeze':
+        return window.FCFeedback && window.FCFeedback.toggleFreeze();
     }
   }
 
@@ -3387,5 +3403,5 @@
   requestAnimationFrame(tick);
 
   // Exposed for testing / debugging
-  window.FCT = { S, engine, D, dcaList, applyMicScene, midiIn, M, L, applyLayout, addAudioCues, fireCue, go, fadeAll, stopAll, pauseAll, loadShowData, saveShow, undo, startDownload };
+  window.FCT = { S, engine, D, dcaList, toast, markDirty, openModal, closeModals, micSceneName, esc, fmtHz, fc, applyMicScene, midiIn, M, L, applyLayout, addAudioCues, fireCue, go, fadeAll, stopAll, pauseAll, loadShowData, saveShow, undo, startDownload };
 })();

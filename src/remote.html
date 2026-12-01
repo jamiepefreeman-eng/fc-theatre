@@ -95,6 +95,15 @@
   .card input { width:100%; font-size:28px; text-align:center; letter-spacing:.4em; padding:10px; border-radius:10px; border:1px solid #444; background:#111; color:var(--text); font-family:var(--mono); }
   .card button { width:100%; margin-top:12px; padding:13px; border-radius:10px; background:var(--orange); color:#121212; font-weight:800; font-size:16px; }
   .err { color:#ff8a80 !important; }
+  .fbr { background:#3b1b19; border:1px solid var(--red); border-radius:14px; padding:10px 12px; }
+  .fbr.calm { background:var(--panel); border-color:var(--line); }
+  .fbr-t { font-size:13px; color:#ffb4ad; } .fbr.calm .fbr-t { color:var(--dim); }
+  .fbr-t b { letter-spacing:.2em; font-size:10px; margin-right:6px; }
+  .fbr-b { display:grid; grid-template-columns:2fr 1fr; gap:8px; margin-top:8px; }
+  .fbr.calm .fbr-apply { display:none; } .fbr.calm .fbr-b { grid-template-columns:1fr; }
+  .fbr-apply { background:var(--red); border-color:var(--red); color:#fff; flex-direction:row; justify-content:center; font-size:15px; }
+  #fbrFreeze { flex-direction:row; justify-content:center; }
+  #fbrFreeze.on { border-color:var(--amber); color:var(--amber); }
   @media (min-width: 760px) {
     main { grid-template-columns: 1fr 1fr; align-items:start; }
     .col { display:grid; gap:12px; }
@@ -116,6 +125,10 @@
         <div class="sb-l">STANDING BY</div>
         <div class="sb-c"><span class="sb-n" id="sbNum">—</span><span class="sb-name" id="sbName">—</span></div>
         <div class="sb-notes" id="sbNotes"></div>
+      </div>
+      <div class="fbr" id="fbr" hidden>
+        <div class="fbr-t"><b>FEEDBACK</b> <span id="fbrText"></span></div>
+        <div class="fbr-b"><button class="b fbr-apply" id="fbrApply">Notch it</button><button class="b" id="fbrFreeze">Freeze</button></div>
       </div>
       <button class="go" id="go">GO</button>
       <div class="nav">
@@ -206,6 +219,8 @@
   });
   document.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', () => { buzz(); send(b.dataset.cmd); }));
 
+  $('fbrApply').addEventListener('click', () => { buzz(30); send('fbApply'); });
+  $('fbrFreeze').addEventListener('click', () => { buzz(); send('fbFreeze'); });
   $('cues').addEventListener('click', (e) => {
     const row = e.target.closest('.cue'); if (!row) return;
     const fire = e.target.closest('.fire');
@@ -284,6 +299,15 @@
       f.textContent = isPlay ? '■' : '▶';
     });
     if (s.version) $('ver').textContent = 'v' + s.version;
+    // Anti-feedback banner
+    const fb = s.fb;
+    $('fbr').hidden = !fb || !fb.on;
+    if (fb && fb.on) {
+      $('fbr').classList.toggle('calm', !fb.alert);
+      $('fbrText').textContent = fb.alert ? `ringing at ${fb.alert}` : `${fb.mode}${fb.frozen ? ' · frozen' : ''} · ${fb.notches} notch${fb.notches === 1 ? '' : 'es'}`;
+      $('fbrFreeze').classList.toggle('on', !!fb.frozen);
+      $('fbrFreeze').textContent = fb.frozen ? 'Unfreeze' : 'Freeze';
+    }
   }
 
   // Keep the screen awake where the browser allows it
