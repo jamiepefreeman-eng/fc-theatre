@@ -3178,6 +3178,8 @@
             D.capture.got++;
           }
         }
+      } else if (ev.type === 'applyFailed') {
+        toast(`The desk didn’t confirm ${ev.count} mic change${ev.count === 1 ? '' : 's'} — check the network, then fire the scene again`, true, 6000);
       } else if (ev.type === 'dcaName') {
         const d = dcaList().find((x) => x.n === ev.dca);
         if (d && ev.name && (D.pullDcas || !d.name) && d.name !== ev.name) {

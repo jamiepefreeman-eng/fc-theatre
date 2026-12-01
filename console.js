@@ -89,6 +89,8 @@ class ConsoleLink {
     this.lastReply = 0;
     this.timer = null;
     this.discoverResults = null;
+    this.paceBatch = 8;
+    this.paceMs = 4;
   }
 
   _ensureSocket() {
@@ -150,6 +152,9 @@ class ConsoleLink {
 
   disconnect(silent) {
     clearInterval(this.timer);
+    clearTimeout(this._verifyTimer);
+    if (this._out) this._out.clear();
+    if (this._want) this._want.clear();
     this.timer = null;
     const was = this.connected;
     this.connected = false;
@@ -200,17 +205,91 @@ class ConsoleLink {
     return this.connected;
   }
 
-  // states: [{ ch, on: bool, dca?: bitmask|null, fader?: 0..1|null }]
+  // states: [{ ch, on: bool, dca?: bitmask|null, fader?: 0..1|null, color?: int|null }]
+  // The desk drops UDP messages when it gets a big burst (worse over Wi-Fi), so scene
+  // changes go through a paced queue, then get read back and resent until they stick.
   apply(states) {
     if (!this.ip) return false;
     for (const st of states) {
-      if (st.fader != null) this._send(`/ch/${ch2(st.ch)}/mix/fader`, [{ f: Math.min(1, Math.max(0, st.fader)) }]);
-      if (st.on != null) this._send(`/ch/${ch2(st.ch)}/mix/on`, [st.on ? 1 : 0]);
-      if (st.dca != null) this._send(`/ch/${ch2(st.ch)}/grp/dca`, [st.dca]);
-      // scribble strip colour: 0 = off (blank), 1–7 colours, 8–15 inverted
-      if (st.color != null) this._send(`/ch/${ch2(st.ch)}/config/color`, [st.color | 0]);
+      const c = ch2(st.ch);
+      if (st.fader != null) this._queue(`/ch/${c}/mix/fader`, { f: Math.min(1, Math.max(0, st.fader)) });
+      // when a mic goes live, put it in its DCAs and light its strip first, then unmute;
+      // when it goes off, mute first
+      if (st.on === false) this._queue(`/ch/${c}/mix/on`, 0, true);
+      if (st.dca != null) this._queue(`/ch/${c}/grp/dca`, st.dca | 0, true);
+      if (st.color != null) this._queue(`/ch/${c}/config/color`, st.color | 0, true);
+      if (st.on === true) this._queue(`/ch/${c}/mix/on`, 1, true);
     }
+    this._verifyRound = 0;
+    this._drain();
     return this.connected;
+  }
+
+  // Queue one value per address; a newer value for the same address replaces an older one
+  _queue(address, value, verify) {
+    if (!this._out) this._out = new Map();
+    if (!this._want) this._want = new Map();
+    this._out.delete(address);
+    this._out.set(address, value);
+    if (verify) this._want.set(address, value);
+    else this._want.delete(address);
+  }
+
+  _drain() {
+    if (this._draining) return;
+    this._draining = true;
+    const step = () => {
+      if (!this.ip || !this._out || !this._out.size) {
+        this._draining = false;
+        this._scheduleVerify();
+        return;
+      }
+      // ~8 messages every 4 ms (about 2000 a second) keeps the desk's input buffer happy
+      let n = 0;
+      for (const [addr, v] of this._out) {
+        this._out.delete(addr);
+        this._send(addr, [v]);
+        if (++n >= this.paceBatch) break;
+      }
+      setTimeout(step, this.paceMs);
+    };
+    step();
+  }
+
+  // Ask the desk what it actually has; _onMessage resends anything that didn't take
+  _scheduleVerify() {
+    clearTimeout(this._verifyTimer);
+    if (!this._want || !this._want.size) return;
+    this._verifyTimer = setTimeout(() => {
+      if (!this._want.size) return;
+      if (this._verifyRound >= 8) {
+        const missed = [...this._want.keys()];
+        this._want.clear();
+        this.onEvent({ type: 'applyFailed', count: missed.length, addresses: missed });
+        return;
+      }
+      if (this._verifyRound > 0) {
+        // anything still unconfirmed after a query round gets sent again
+        for (const [addr, v] of this._want) this._out.set(addr, v);
+      }
+      this._verifyRound++;
+      const asks = [...this._want.keys()];
+      let i = 0;
+      const ask = () => {
+        for (let n = 0; n < this.paceBatch && i < asks.length; n++, i++) this._send(asks[i]);
+        if (i < asks.length) setTimeout(ask, this.paceMs);
+        else setTimeout(() => this._drain(), 250);
+      };
+      ask();
+    }, 150);
+  }
+
+  _confirm(address, value) {
+    if (!this._want || !this._want.has(address)) return;
+    const want = this._want.get(address);
+    const w = typeof want === 'object' ? want.f : want;
+    if (typeof w === 'number' && Math.abs(Number(value) - w) < 0.002) this._want.delete(address);
+    else if (this._out) this._out.set(address, want); // desk has something else: send again
   }
 
   queryColors(channels) {
@@ -306,6 +385,7 @@ class ConsoleLink {
     }
     if (rinfo.address !== this.ip) return;
     this.lastReply = Date.now();
+    if (m.args.length) this._confirm(m.address, m.args[0]);
     if (this._capture && m.address.startsWith(this._capture.prefix) && m.args.length) {
       this._capture.got.set(m.address.slice(this._capture.prefix.length), m);
     }
