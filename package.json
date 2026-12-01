@@ -1,13 +1,15 @@
 {
   "name": "fc-theatre",
   "productName": "FC Theatre",
-  "version": "1.9.2",
+  "version": "1.10.0",
   "description": "Live theatre sound cue playback by Freeman Creative",
   "author": "Freeman Creative",
   "license": "UNLICENSED",
   "main": "main.js",
   "scripts": {
+    "prestart": "node tools/make-sfx.js",
     "start": "electron .",
+    "predist": "node tools/make-sfx.js",
     "dist": "electron-builder",
     "dist:mac": "electron-builder --mac",
     "dist:win": "electron-builder --win",

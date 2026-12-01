@@ -151,6 +151,21 @@
         <div class="active-list" id="activeList">
           <div class="active-empty">Silence.</div>
         </div>
+        <div class="split split-h" data-split="sfx" title="Drag to resize · double-click to reset"></div>
+        <div class="sfx-panel" id="sfxPanel">
+          <div class="panel-title">SOUND EFFECTS
+            <span class="grow"></span>
+            <button class="row-btn" id="sfxAdd" title="Add your own sound effects (or drop audio files here)">＋ Add</button>
+            <button class="row-btn" id="sfxStop" title="Stop every sound effect that's playing">■</button>
+            <button class="row-btn" id="sfxMenuBtn" title="More">⋯</button>
+          </div>
+          <div class="sfx-bar">
+            <input id="sfxSearch" type="search" placeholder="Search sound effects…" />
+            <select id="sfxCat" title="Category"></select>
+          </div>
+          <div class="sfx-grid" id="sfxGrid"><div class="active-empty small">Loading sound effects…</div></div>
+          <div class="sfx-hint">Click to play · right-click to edit · drag onto the cue list to add it</div>
+        </div>
         <div class="split split-h" data-split="dl" title="Drag to resize · double-click to reset"></div>
         <div class="panel-title">DOWNLOADS</div>
         <div class="dl-list" id="dlList"><div class="active-empty small">Paste a YouTube link to import it.</div></div>
@@ -167,7 +182,12 @@
           <span class="insp-color" id="inspColorDot"></span>
           <input id="inNumber" class="insp-num" title="Cue number" />
           <input id="inName" class="insp-name" title="Cue name" />
+          <span class="pad-badge" id="padBadge" hidden title="You're editing a sound effect pad. Changes are saved to your sound effects library.">SOUND EFFECT</span>
+          <input id="inPadCat" class="pad-cat" list="padCats" placeholder="Category" title="Category" hidden />
+          <datalist id="padCats"></datalist>
           <div class="insp-head-btns">
+            <button class="btn ghost" id="btnPadToCue" hidden title="Add this sound effect to the cue list after the selected cue">＋ Add to cue list</button>
+            <button class="btn ghost" id="btnCueToPad" hidden title="Save this cue (with its EQ, trims and fades) as a sound effect pad">☆ Save as sound effect</button>
             <button class="btn" id="btnPreview" title="Play this cue without moving standby">▶ Preview</button>
             <button class="btn ghost" id="btnStopCue">■ Stop</button>
             <button class="btn ghost" id="btnReveal" title="Show file">File…</button>
@@ -287,11 +307,11 @@
 
             <!-- Trigger -->
             <div class="tab-pane" data-pane="trigger">
-              <div class="row">
+              <div class="row cue-only">
                 <label>Pre-wait</label>
                 <input type="number" id="inPreWait" min="0" step="0.1" class="num" /> <span class="dim">seconds before it starts</span>
               </div>
-              <div class="row">
+              <div class="row cue-only">
                 <label>Then</label>
                 <select id="inFollow">
                   <option value="none">Wait for next GO</option>
@@ -304,7 +324,7 @@
                 <input id="inHotkey" class="hotkey" readonly placeholder="Click, then press a key" />
                 <button class="btn ghost small" id="btnClearKey">Clear</button>
               </div>
-              <div class="row">
+              <div class="row cue-only">
                 <label>Mic scene</label>
                 <select class="mic-scene-sel" id="inMicScene"></select>
               </div>

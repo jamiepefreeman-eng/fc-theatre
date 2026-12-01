@@ -176,7 +176,7 @@ class RemoteServer {
         } catch {
           return send(400, 'application/json', '{"ok":false}');
         }
-        const allowed = ['go', 'pause', 'fadeAll', 'stopAll', 'fire', 'stopCue', 'fadeCue', 'pauseInst', 'standby', 'next', 'prev', 'master', 'fbApply', 'fbFreeze', 'micsHome'];
+        const allowed = ['go', 'pause', 'fadeAll', 'stopAll', 'fire', 'stopCue', 'fadeCue', 'pauseInst', 'standby', 'next', 'prev', 'master', 'fbApply', 'fbFreeze', 'micsHome', 'firePad'];
         if (!allowed.includes(cmd.cmd)) return send(400, 'application/json', '{"ok":false}');
         try {
           this.onCommand(cmd);

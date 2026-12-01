@@ -31,6 +31,12 @@ Live theatre sound-cue playback by **Freeman Creative**. Mac and Windows.
   - **Ring-out** is for tech rehearsal. Raise the mics slowly; the notches it finds are kept and saved with the current mic scene, then reloaded whenever that scene is recalled.
 
   Notches go only to the Main LR EQ bands you allow (4–6 by default). It never touches faders or mutes. **Freeze** stops all changes. The detector ignores the music FC Theatre itself is playing, sung notes with vibrato, speech, piano, glides and noise. Run its tests with `npm test`.
+- **Sound effects.** The **Sound Effects** panel has 72 built-in effects in eight categories: doors and household, phones and alarms, weather and nature, bells, transport, impacts, comedy, and magic and mood. Click a pad to play it. Looping pads (rain, wind, phones ringing) stop when you press them again. Search or pick a category to find one.
+  - **Edit:** right-click a pad → **Edit** (or Alt-click it) to open it in the editor below. EQ, volume, pan, in/out points, fades and the volume line work just as they do on a cue, and changes are kept on this computer. Give a pad a hotkey or a MIDI button on its Trigger tab to fire it live.
+  - **Put one in the show:** drag a pad onto the cue list, or use **＋ Add to cue list**. It becomes a normal cue that keeps the pad's settings. A built-in effect is copied to Music › FC Theatre › Sound Effects first, so the show never depends on the app's own files.
+  - **Your own sounds:** click **＋ Add**, or drop audio files on the panel. They're copied to Music › FC Theatre › Sound Effects and appear under **My Sounds**; type a different category in the editor to file them elsewhere. **☆ Save as sound effect** on any audio cue turns that cue, with its trims and EQ, into a pad.
+  - **Phone remote:** sound effect pads appear there too.
+  - The built-in effects are synthesized by `tools/make-sfx.js` when the app is built, so there are no recordings or licences involved.
 - **Clock.** The top-bar clock follows the computer's own clock by default, so recent time-zone rule changes are handled. **Settings → Clock** also lets you pick a fixed offset or a named zone, 12- or 24-hour time, and whether to show seconds.
 - **Collect show.** Use **File → Collect Show Into One Folder** (or Settings) to copy every cue's audio into an **Audio** folder next to the show file. Then you can copy that one folder to a client's computer or a USB stick.
 - **Automatic backups.** While there are changes, a backup is saved every 3 minutes to a **Backups** folder next to the show (or into the app's own folder for a show that isn't saved yet). The newest 20 are kept. **File → Open Backups Folder** shows them; open one like any show. Saving is crash-safe: a show file is never left half-written.
@@ -78,6 +84,8 @@ version, bump `"version"` in `package.json` and push. You can also start a build
 npm install
 npm start
 ```
+
+`npm start` first runs `tools/make-sfx.js`, which builds the built-in sound effects into `assets/sfx/` (they aren't stored in git).
 
 ## Notes
 

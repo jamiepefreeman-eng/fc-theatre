@@ -169,6 +169,69 @@ ipcMain.handle('file:exists', async (_e, filePath) => {
   }
 });
 
+// ───────────────────────── Sound effects library ─────────────────────────
+// Built-in effects ship inside the app (assets/sfx). Sounds you add are copied into
+// Music/FC Theatre/Sound Effects so the library keeps working if the originals move.
+// A built-in effect placed in a show is copied there too, so the show never points inside the app.
+const SFX_BUILTIN = path.join(__dirname, 'assets', 'sfx');
+function sfxDir(sub) {
+  const d = path.join(app.getPath('music'), 'FC Theatre', 'Sound Effects', ...(sub ? [sub] : []));
+  fs.mkdirSync(d, { recursive: true });
+  return d;
+}
+function uniquePath(dir, name) {
+  const ext = path.extname(name);
+  const stem = path.basename(name, ext);
+  let p = path.join(dir, name);
+  for (let k = 2; fs.existsSync(p); k++) p = path.join(dir, `${stem} ${k}${ext}`);
+  return p;
+}
+const safeName = (s) => String(s).replace(/[\\/:*?"<>|]+/g, '-').trim() || 'Sound';
+
+ipcMain.handle('sfx:builtins', async () => {
+  try {
+    const idx = JSON.parse(await fs.promises.readFile(path.join(SFX_BUILTIN, 'index.json'), 'utf8'));
+    return { dir: SFX_BUILTIN, sounds: idx.sounds.map((s) => ({ ...s, path: path.join(SFX_BUILTIN, s.file) })) };
+  } catch {
+    return { dir: SFX_BUILTIN, sounds: [] };
+  }
+});
+
+ipcMain.handle('sfx:import', async (_e, paths) => {
+  const out = [];
+  const dir = sfxDir();
+  for (const src of paths || []) {
+    try {
+      // already in the library folder? use it where it is
+      if (path.dirname(path.resolve(src)).startsWith(path.resolve(path.join(app.getPath('music'), 'FC Theatre', 'Sound Effects')))) {
+        out.push({ src, path: src });
+        continue;
+      }
+      const dst = uniquePath(dir, path.basename(src));
+      await fs.promises.copyFile(src, dst);
+      out.push({ src, path: dst });
+    } catch (err) {
+      out.push({ src, error: err.message });
+    }
+  }
+  return out;
+});
+
+ipcMain.handle('sfx:materialize', async (_e, { file, name }) => {
+  const src = path.join(SFX_BUILTIN, path.basename(file));
+  const dst = path.join(sfxDir('Built-in'), safeName(name) + path.extname(file));
+  try {
+    const [a, b] = await Promise.all([fs.promises.stat(src), fs.promises.stat(dst).catch(() => null)]);
+    // read + write rather than copyFile: the source sits inside the app's archive
+    if (!b || b.size !== a.size) await fs.promises.writeFile(dst, await fs.promises.readFile(src));
+    return dst;
+  } catch (err) {
+    return { error: err.message };
+  }
+});
+
+ipcMain.handle('sfx:open-folder', () => shell.openPath(sfxDir()));
+
 ipcMain.handle('dialog:locate-file', async (_e, name) => {
   const r = await dialog.showOpenDialog(win, {
     title: `Locate missing file: ${name}`,

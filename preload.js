@@ -8,6 +8,10 @@ contextBridge.exposeInMainWorld('fc', {
 
   // Files
   importAudioDialog: () => ipcRenderer.invoke('dialog:import-audio'),
+  sfxBuiltins: () => ipcRenderer.invoke('sfx:builtins'),
+  sfxImport: (paths) => ipcRenderer.invoke('sfx:import', paths),
+  sfxMaterialize: (file, name) => ipcRenderer.invoke('sfx:materialize', { file, name }),
+  sfxOpenFolder: () => ipcRenderer.invoke('sfx:open-folder'),
   readFile: (p) => ipcRenderer.invoke('file:read', p),
   exists: (p) => ipcRenderer.invoke('file:exists', p),
   locateFile: (name) => ipcRenderer.invoke('dialog:locate-file', name),

@@ -43,6 +43,9 @@ jobs:
       - name: Test the anti-feedback detector
         run: npm test
 
+      - name: Make the built-in sound effects
+        run: node tools/make-sfx.js
+
       - name: Build installer
         run: npx electron-builder --publish never
         env:

@@ -80,6 +80,13 @@
   .tag.audio { color:#5aa2e0; } .tag.fade { color:var(--amber); } .tag.stop { color:var(--red); }
   .fire { width:46px; height:40px; border-radius:10px; background:var(--panel2); border:1px solid var(--line); font-size:16px; color:var(--green); flex-shrink:0; }
   .fire.stop { color:#ff8a80; }
+  .fxh { display:flex; align-items:center; gap:8px; }
+  .fxh select { margin-left:auto; background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:5px 6px; font-size:12px; max-width:55%; }
+  .fx { display:grid; grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); gap:6px; }
+  .pad { position:relative; min-height:58px; border-radius:11px; background:var(--panel); border:1px solid var(--line); border-left:4px solid var(--pc); color:var(--text); font-size:13px; font-weight:600; padding:6px 8px; text-align:left; line-height:1.2; overflow:hidden; }
+  .pad.playing { background:#1d2a20; border-color:rgba(76,194,122,.6); border-left-color:var(--green); }
+  .pad i { position:absolute; right:6px; bottom:4px; font-style:normal; color:var(--dim); font-size:12px; }
+  body.locked .fx .pad { pointer-events:none; opacity:.35; }
   .master { display:flex; align-items:center; gap:10px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
   .master label { font-size:10px; letter-spacing:.2em; color:var(--dim); font-weight:700; }
   .master input { flex:1; accent-color:var(--orange); height:28px; }
@@ -148,6 +155,8 @@
     <div class="col">
       <h3>CUES</h3>
       <div class="cues" id="cues"></div>
+      <h3 class="fxh">SOUND EFFECTS <select id="fxCat"></select></h3>
+      <div class="fx" id="fx"><div class="empty">No sound effects.</div></div>
       <div class="master">
         <label>MASTER</label>
         <input type="range" id="master" min="-60" max="6" step="0.5" value="0" />
@@ -229,6 +238,21 @@
     if (fire) { if (document.body.classList.contains('locked')) return; buzz(); send(fire.classList.contains('stop') ? 'stopCue' : 'fire', { id: row.dataset.id }); }
     else { buzz(8); send('standby', { id: row.dataset.id }); }
   });
+  let pads = [];
+  let fxCat = localStorage.getItem('fcRemoteFxCat') || '*';
+  function renderFx() {
+    const cats = [...new Set(pads.map((p) => p.category))];
+    if (fxCat !== '*' && !cats.includes(fxCat)) fxCat = '*';
+    $('fxCat').innerHTML = `<option value="*">All</option>` + cats.map((c) => `<option>${esc(c)}</option>`).join('');
+    $('fxCat').value = fxCat;
+    const list = pads.filter((p) => fxCat === '*' || p.category === fxCat);
+    $('fx').innerHTML = list.length ? list.map((p) => `<button class="pad" data-id="${p.id}" style="--pc:${p.color}">${esc(p.name)}${p.loop ? '<i>⟲</i>' : ''}</button>`).join('') : '<div class="empty">No sound effects.</div>';
+  }
+  $('fxCat').addEventListener('change', (e) => { fxCat = e.target.value; localStorage.setItem('fcRemoteFxCat', fxCat); renderFx(); });
+  $('fx').addEventListener('click', (e) => {
+    const b = e.target.closest('.pad'); if (!b) return;
+    buzz(); send(b.classList.contains('playing') ? 'stopCue' : 'firePad', { id: b.dataset.id });
+  });
   $('active').addEventListener('click', (e) => {
     const b = e.target.closest('[data-a]'); const card = e.target.closest('.act'); if (!b || !card) return;
     buzz(); const inst = Number(card.dataset.inst);
@@ -244,6 +268,7 @@
   function render(s) {
     state = s;
     if (s.cues) cues = s.cues;
+    if (s.pads) { pads = s.pads; renderFx(); }
     $('show').textContent = s.show || 'Untitled Show';
     const sb = s.standby;
     $('sbNum').textContent = sb ? sb.number : '—';
@@ -300,6 +325,7 @@
       f.classList.toggle('stop', isPlay);
       f.textContent = isPlay ? '■' : '▶';
     });
+    $('fx').querySelectorAll('.pad').forEach((b) => b.classList.toggle('playing', playing.has(b.dataset.id)));
     if (s.version) $('ver').textContent = 'v' + s.version;
     // Anti-feedback banner
     const fb = s.fb;

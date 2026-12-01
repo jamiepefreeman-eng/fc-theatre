@@ -142,12 +142,15 @@
     lastUndoAt: 0,
     pending: new Set(), // pre-wait / follow timers
     blobs: new Map(), // browser mode: key -> File
+    selectedPad: null, // a sound effect pad open in the inspector
+    padSelFor: null, // …valid only while the cue selection hasn't changed since
   };
+  const P = { pads: [], removed: new Set(), ready: false, cat: '*', q: '' }; // sound effects library
 
   const cues = () => S.show.cues;
   const cueById = (id) => cues().find((c) => c.id === id);
   const cueIndex = (id) => cues().findIndex((c) => c.id === id);
-  const bufKey = (c) => c.file || c._blobKey || null;
+  const bufKey = (c) => c.file || c._blobKey || c._url || null;
 
   function nextNumber() {
     let max = 0;
@@ -473,7 +476,7 @@
 
   function rowClass(c) {
     return [
-      c.id === S.selectedId && 'selected',
+      c.id === S.selectedId && !(S.selectedPad && S.padSelFor === S.selectedId) && 'selected',
       c.id === S.standbyId && 'sb-row',
       S.missing.has(c.id) && 'missing',
       S.loading.has(c.id) && 'loading',
@@ -532,7 +535,9 @@
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'play') return fireCue(c, { preview: true });
     if (act === 'stop') return engine.stopCue(c.id, 0.05);
+    S.selectedPad = null;
     S.selectedId = c.id;
+    renderPads();
     if (e.detail === 1) {
       body.querySelectorAll('tr').forEach((r) => (r.className = rowClass(cueById(r.dataset.id))));
       renderInspector();
@@ -608,11 +613,16 @@
     e.preventDefault();
     dragDepth = 0;
     wrap.classList.remove('dragging');
-    if (document.body.classList.contains('show-mode')) return toast('Turn off Show Mode to add cues');
+    const toPads = !!(e.target.closest && e.target.closest('#sfxPanel'));
+    if (!toPads && document.body.classList.contains('show-mode')) return toast('Turn off Show Mode to add cues');
     const files = [...e.dataTransfer.files].filter((f) => /^(audio|video)\//.test(f.type) || /\.(wav|mp3|m4a|aac|aiff?|flac|ogg|opus|webm|mp4)$/i.test(f.name));
     const showFile = [...e.dataTransfer.files].find((f) => /\.fcshow$/i.test(f.name));
     if (showFile && fc.isDesktop) return openShowPath(fc.pathForFile(showFile));
     if (!files.length) return toast('Those aren’t audio files', true);
+    if (toPads) {
+      if (!fc.isDesktop) return toast('Adding sound effects needs the desktop app', true);
+      return addPadFiles(files.map((f) => fc.pathForFile(f)).filter(Boolean));
+    }
     addAudioCues(
       files.map((f) => {
         const p = fc.isDesktop ? fc.pathForFile(f) : null;
@@ -633,7 +643,7 @@
     }
     list.innerHTML = insts
       .map((i) => {
-        const c = cueById(i.cueId) || i.cue;
+        const c = cueById(i.cueId) || padById(i.cueId) || i.cue;
         return `<div class="act" data-inst="${i.id}" style="--c:${c.color || 'var(--green)'}">
           <div class="act-top">
             <span class="act-num">${esc(c.number)}</span>
@@ -668,13 +678,14 @@
     if (e.target.dataset.a !== 'vol') return;
     const card = e.target.closest('.act');
     const inst = engine.instances.get(Number(card.dataset.inst));
-    const c = inst && cueById(inst.cueId);
+    const c = inst && (cueById(inst.cueId) || padById(inst.cueId));
     if (!c) return;
     pushUndo();
     c.volume = Number(e.target.value);
     e.target.nextElementSibling.textContent = fmtDb(c.volume);
     engine.updateCue(c);
-    markDirty();
+    if (c._pad) savePads();
+    else markDirty();
     if (c.id === S.selectedId) syncInspectorValues();
   });
   engine.on('change', () => {
@@ -683,7 +694,13 @@
   });
 
   // ───────────────────────── Inspector ─────────────────────────
-  const sel = () => cueById(S.selectedId);
+  const sel = () => {
+    if (S.selectedPad && S.padSelFor === S.selectedId) {
+      const p = padById(S.selectedPad);
+      if (p) return p;
+    }
+    return cueById(S.selectedId);
+  };
 
   function setTab(name) {
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
@@ -710,10 +727,18 @@
     $('inspBody').hidden = !c;
     if (!c) return;
     const isAudio = c.type === 'audio';
+    const isPad = !!c._pad;
+    $('padBadge').hidden = !isPad;
+    $('inPadCat').hidden = !isPad;
+    if (isPad) $('inPadCat').value = c.category || '';
+    $('inNumber').hidden = isPad;
+    $('btnPadToCue').hidden = !isPad;
+    $('btnCueToPad').hidden = isPad || !isAudio || !fc.isDesktop;
+    document.querySelectorAll('.cue-only').forEach((el) => (el.hidden = isPad));
     $('waveCol').hidden = !isAudio;
     document.querySelector('.insp-grid').classList.toggle('no-wave', !isAudio);
     document.querySelector('.tabs').hidden = !isAudio;
-    $('btnReveal').hidden = !isAudio || !fc.isDesktop;
+    $('btnReveal').hidden = !isAudio || !fc.isDesktop || isPad;
     $('btnPreview').textContent = isAudio ? '▶ Preview' : '▶ Run';
     if (isAudio) {
       const active = document.querySelector('.tab.active')?.dataset.tab;
@@ -777,6 +802,12 @@
 
   // Generic edit commit
   function edited(c, { live = true } = {}) {
+    if (c._pad) {
+      if (live) engine.updateCue(c);
+      padEdited(c);
+      waveDirty = true;
+      return;
+    }
     if (live) engine.updateCue(c);
     markDirty();
     renderRow(c);
@@ -1664,6 +1695,7 @@
   function duplicate() {
     const c = sel();
     if (!c) return;
+    if (c._pad) return duplicatePad(c);
     pushUndo(true);
     const copy = JSON.parse(JSON.stringify(c));
     copy.id = uid();
@@ -1681,6 +1713,7 @@
   function del() {
     const c = sel();
     if (!c) return;
+    if (c._pad) return removePad(c);
     pushUndo(true);
     engine.stopCue(c.id, 0.05);
     const i = cueIndex(c.id);
@@ -2110,13 +2143,13 @@
           toast(`${keyLabel(e.code)} is reserved — pick another key`, true);
           return;
         }
-        const clash = cues().find((x) => x.hotkey === e.code && x.id !== c.id);
-        if (clash) toast(`Moved ${keyLabel(e.code)} from cue ${clash.number}`);
+        const clash = [...cues(), ...P.pads].find((x) => x.hotkey === e.code && x.id !== c.id);
+        if (clash) toast(`Moved ${keyLabel(e.code)} from ${clash._pad ? '“' + clash.name + '”' : 'cue ' + clash.number}`);
         pushUndo(true);
         if (clash) clash.hotkey = '';
         c.hotkey = e.code;
         edited(c);
-        if (clash) renderRow(clash);
+        if (clash) clash._pad ? padEdited(clash) : renderRow(clash);
         $('inHotkey').blur();
         return;
       }
@@ -2193,6 +2226,12 @@
       if (hk) {
         e.preventDefault();
         fireCue(hk);
+        return;
+      }
+      const hp = P.pads.find((p) => p.hotkey && p.hotkey === e.code);
+      if (hp) {
+        e.preventDefault();
+        firePad(hp);
       }
     },
     true
@@ -2286,7 +2325,7 @@
       masterDb: S.show.settings.masterDb,
       fb: window.FCFeedback ? window.FCFeedback.remoteState() : null,
       active: [...engine.instances.values()].map((i) => {
-        const c = cueById(i.cueId) || i.cue;
+        const c = cueById(i.cueId) || padById(i.cueId) || i.cue;
         const len = i.length;
         const el = i.cue.loop ? i.elapsed() % len : i.elapsed();
         return { id: i.id, cueId: i.cueId, number: c.number, label: cueLabel(c), color: c.color || '', state: i.state, loop: !!i.cue.loop, elapsed: el, length: len, remaining: i.cue.loop ? null : i.remaining() };
@@ -2294,6 +2333,7 @@
     };
     if (includeCues) {
       snap.cues = cues().map((c) => ({ id: c.id, number: c.number, label: cueLabel(c), type: c.type, color: c.color || '', len: cueLength(c), hotkey: keyLabel(c.hotkey) }));
+      snap.pads = P.pads.map((p) => ({ id: p.id, name: p.name, category: p.category, color: padColor(p), loop: !!p.loop }));
     }
     return snap;
   }
@@ -2303,7 +2343,7 @@
     const now = performance.now();
     if (!force && now - R.lastPush < 200) return;
     R.lastPush = now;
-    const sig = cues().map((c) => `${c.id}|${c.number}|${cueLabel(c)}|${c.color}|${cueLength(c)}|${c.hotkey}`).join('\n');
+    const sig = cues().map((c) => `${c.id}|${c.number}|${cueLabel(c)}|${c.color}|${cueLength(c)}|${c.hotkey}`).join('\n') + P.pads.map((p) => `${p.id}|${p.name}|${p.category}|${padColor(p)}`).join('\n');
     const withCues = force || sig !== R.cuesSig;
     R.cuesSig = sig;
     fc.remoteState(remoteSnapshot(withCues));
@@ -2327,6 +2367,11 @@
       case 'fire': {
         const c = cueById(cmd.id);
         if (c) fireCue(c);
+        break;
+      }
+      case 'firePad': {
+        const p = padById(cmd.id);
+        if (p) firePad(p); // a looping pad toggles off on the second press
         break;
       }
       case 'stopCue':
@@ -3318,15 +3363,15 @@
         saveMidiCfg();
         toast(`${MIDI_ACTIONS.find((a) => a[0] === L.id)[1]} → ${midiLabel(m.key)}`);
       } else {
-        const c = cueById(L.cueId);
+        const c = cueById(L.cueId) || padById(L.cueId);
         if (c) {
           pushUndo(true);
-          const clash = cues().find((x) => x.midi === m.key && x.id !== c.id);
+          const clash = [...cues(), ...P.pads].find((x) => x.midi === m.key && x.id !== c.id);
           if (clash) {
             clash.midi = '';
-            renderRow(clash);
-            toast(`Moved ${midiLabel(m.key)} from cue ${clash.number}`);
-          } else toast(`Cue ${c.number} → ${midiLabel(m.key)}`);
+            clash._pad ? padEdited(clash) : renderRow(clash);
+            toast(`Moved ${midiLabel(m.key)} from ${clash._pad ? '“' + clash.name + '”' : 'cue ' + clash.number}`);
+          } else toast(`${c._pad ? '“' + c.name + '”' : 'Cue ' + c.number} → ${midiLabel(m.key)}`);
           c.midi = m.key;
           edited(c, { live: false });
           syncInspectorValues();
@@ -3362,6 +3407,7 @@
     const action = Object.keys(M.cfg.map).find((k) => k !== 'master' && M.cfg.map[k] === m.key);
     if (action) runMidiAction(action);
     for (const c of cues()) if (c.midi && c.midi === m.key) fireCue(c);
+    for (const p of P.pads) if (p.midi && p.midi === m.key) firePad(p);
   }
 
   function bindMidiInputs() {
@@ -3483,8 +3529,484 @@
   );
   initMidi();
 
+  // ───────────────────────── Sound effects pads ─────────────────────────
+  // A library of pads that lives on this computer (not in the show): built-in effects plus
+  // your own. Each pad is shaped like an audio cue, so the inspector edits its EQ, trims,
+  // fades, volume line, hotkey and MIDI exactly like a cue. Dragging one onto the cue list
+  // (or "Add to cue list") copies the pad and its settings into the show as a normal cue.
+  const PAD_CAT_COLORS = {
+    'Doors & House': '#b0784a',
+    'Phones & Alarms': '#d0a23a',
+    'Weather & Nature': '#4f9d69',
+    Bells: '#c9b458',
+    Transport: '#5a8fc7',
+    Impacts: '#c8553d',
+    Comedy: '#b36bc4',
+    'Magic & Mood': '#7a6fd6',
+    'My Sounds': '#CF8035',
+  };
+  const padById = (id) => P.pads.find((p) => p.id === id);
+  const padColor = (p) => p.color || PAD_CAT_COLORS[p.category] || '#888';
+  const PAD_KEEP = ['id', 'builtin', 'builtinFile', 'name', 'category', 'file', 'fileName', 'color', 'notes', 'inPoint', 'outPoint', 'volume', 'pan', 'fadeIn', 'fadeOut', 'loop', 'eq', 'automation', 'retrigger', 'hotkey', 'midi', 'duration'];
+
+  function newPad(props = {}) {
+    return {
+      id: 'fx-' + uid(),
+      _pad: true,
+      type: 'audio',
+      number: 'FX',
+      builtin: null,
+      name: 'Sound effect',
+      category: 'My Sounds',
+      notes: '',
+      color: '',
+      file: null,
+      fileName: '',
+      duration: 0,
+      inPoint: 0,
+      outPoint: null,
+      volume: 0,
+      pan: 0,
+      fadeIn: 0,
+      fadeOut: 0,
+      loop: false,
+      eq: defaultEq(),
+      automation: [],
+      preWait: 0,
+      follow: 'none',
+      hotkey: '',
+      midi: '',
+      retrigger: 'restart',
+      ...props,
+    };
+  }
+
+  function savePads() {
+    try {
+      const pads = P.pads.map((p) => {
+        const o = {};
+        for (const k of PAD_KEEP) if (p[k] !== undefined) o[k] = p[k];
+        if (p.builtin || p.builtinFile) delete o.file; // the app's own path is filled in at start-up
+        return o;
+      });
+      localStorage.setItem('fc-sfx', JSON.stringify({ v: 1, pads, removed: [...P.removed] }));
+    } catch {}
+  }
+
+  async function initPads() {
+    let saved = { pads: [], removed: [] };
+    try {
+      saved = { ...saved, ...JSON.parse(localStorage.getItem('fc-sfx') || '{}') };
+    } catch {}
+    let lib = { sounds: [] };
+    try {
+      if (fc.isDesktop) lib = await fc.sfxBuiltins();
+      else {
+        const j = await (await fetch('../assets/sfx/index.json')).json();
+        lib = { sounds: j.sounds.map((s) => ({ ...s, path: null, url: '../assets/sfx/' + s.file })) };
+      }
+    } catch {}
+    P.removed = new Set(saved.removed || []);
+    const shipped = new Map(lib.sounds.map((s) => [s.id, s]));
+    const pads = (saved.pads || []).filter((p) => !(p.builtin || p.builtinFile) || shipped.has(p.builtin || p.builtinFile)).map((p) => newPad({ ...p, eq: p.eq || defaultEq() }));
+    const have = new Set(pads.filter((p) => p.builtin).map((p) => p.builtin));
+    for (const s of lib.sounds) {
+      if (have.has(s.id) || P.removed.has(s.id)) continue;
+      pads.push(newPad({ id: 'fx-' + s.id, builtin: s.id, name: s.name, category: s.category, loop: s.loop, retrigger: s.loop ? 'toggle' : 'restart' }));
+    }
+    for (const p of pads) {
+      if (!p.builtin && !p.builtinFile) continue;
+      const s = shipped.get(p.builtin || p.builtinFile);
+      p.file = s.path || null;
+      p._url = s.url || null;
+      p.fileName = s.file;
+      p.duration = s.duration;
+    }
+    P.pads = pads;
+    P.ready = true;
+    renderPadCats();
+    renderPads();
+    preloadPads();
+  }
+
+  // Decode pads in the background so the first press is instant
+  const padLoads = new Map();
+  function loadPad(p) {
+    const key = bufKey(p);
+    if (!key) return Promise.resolve(null);
+    const have = engine.getBuffer(key);
+    if (have) return Promise.resolve(have);
+    if (padLoads.has(key)) return padLoads.get(key);
+    const pr = (async () => {
+      let data;
+      if (p._url) data = await (await fetch(p._url)).arrayBuffer();
+      else {
+        if (!(await fc.exists(p.file))) throw new Error('missing');
+        const u8 = await fc.readFile(p.file);
+        data = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
+      }
+      const b = await engine.decode(key, data);
+      p.duration = b.duration;
+      p._missing = false;
+      return b;
+    })()
+      .catch(() => {
+        p._missing = true;
+        renderPad(p);
+        return null;
+      })
+      .finally(() => padLoads.delete(key));
+    padLoads.set(key, pr);
+    return pr;
+  }
+  async function preloadPads() {
+    for (const p of P.pads) {
+      await loadPad(p);
+      await new Promise((r) => setTimeout(r, 15));
+    }
+  }
+
+  async function firePad(p) {
+    if (!p) return;
+    await engine.resume();
+    if (!engine.getBuffer(bufKey(p))) await loadPad(p);
+    if (!engine.getBuffer(bufKey(p))) return toast(`“${p.name}” — the audio file is missing`, true);
+    doFire(p, {});
+    renderPadStates();
+  }
+
+  function padMatches(p) {
+    if (P.cat && P.cat !== '*' && p.category !== P.cat) return false;
+    if (!P.q) return true;
+    const q = P.q.toLowerCase();
+    return p.name.toLowerCase().includes(q) || (p.category || '').toLowerCase().includes(q);
+  }
+  function padCats() {
+    const cats = [...new Set(P.pads.map((p) => p.category || 'My Sounds'))];
+    const order = Object.keys(PAD_CAT_COLORS);
+    return cats.sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99) || a.localeCompare(b));
+  }
+  function renderPadCats() {
+    const cats = padCats();
+    if (P.cat && P.cat !== '*' && !cats.includes(P.cat)) P.cat = '*';
+    $('sfxCat').innerHTML = `<option value="*">All (${P.pads.length})</option>` + cats.map((c) => `<option value="${esc(c)}">${esc(c)} (${P.pads.filter((p) => p.category === c).length})</option>`).join('');
+    $('sfxCat').value = P.cat || '*';
+    $('padCats').innerHTML = cats.map((c) => `<option value="${esc(c)}"></option>`).join('');
+  }
+  function padHtml(p) {
+    const tags = `${p.loop ? '<span title="Loops — press again to stop">⟲</span>' : ''}${p.hotkey ? `<span class="key-tag">${esc(keyLabel(p.hotkey))}</span>` : ''}${p.midi ? `<span class="midi-tag" title="MIDI: ${esc(midiLabel(p.midi))}">♪</span>` : ''}`;
+    return `<button class="pad${p._missing ? ' missing' : ''}${isPadSelected(p) ? ' selected' : ''}" data-pad="${p.id}" draggable="true" style="--pc:${padColor(p)}" title="${esc(p.name)}${p._missing ? ' — file missing' : ''}">
+      <span class="pad-name">${esc(p.name)}</span><span class="pad-tags">${tags}</span><span class="pad-prog"></span></button>`;
+  }
+  function renderPads() {
+    if (!P.ready) return;
+    const list = P.pads.filter(padMatches);
+    $('sfxGrid').innerHTML = list.length
+      ? list.map(padHtml).join('')
+      : `<div class="active-empty small">${P.pads.length ? 'No sound effects match.' : 'No sound effects yet — click ＋ Add.'}</div>`;
+    renderPadStates();
+  }
+  function renderPad(p) {
+    const el = $('sfxGrid').querySelector(`[data-pad="${p.id}"]`);
+    if (!el) return;
+    el.outerHTML = padHtml(p);
+    renderPadStates();
+  }
+  function renderPadStates() {
+    $('sfxGrid')
+      .querySelectorAll('.pad')
+      .forEach((el) => el.classList.toggle('playing', engine.instancesOf(el.dataset.pad).length > 0));
+  }
+  function isPadSelected(p) {
+    return S.selectedPad === p.id && S.padSelFor === S.selectedId;
+  }
+  function selectPad(p) {
+    S.selectedPad = p.id;
+    S.padSelFor = S.selectedId;
+    body.querySelectorAll('tr').forEach((r) => (r.className = rowClass(cueById(r.dataset.id))));
+    $('sfxGrid')
+      .querySelectorAll('.pad')
+      .forEach((el) => el.classList.toggle('selected', el.dataset.pad === p.id));
+    if (!engine.getBuffer(bufKey(p))) loadPad(p).then(() => sel() === p && renderInspector());
+    renderInspector();
+  }
+  function padEdited(p) {
+    savePads();
+    renderPad(p);
+  }
+
+  async function addPadFiles(paths) {
+    if (!paths.length) return;
+    const res = await fc.sfxImport(paths);
+    const cat = P.cat && P.cat !== '*' ? P.cat : 'My Sounds';
+    const added = [];
+    for (const r of res) {
+      if (r.error) {
+        toast(`Couldn’t add “${baseName(r.src)}”: ${r.error}`, true, 5000);
+        continue;
+      }
+      const p = newPad({ name: prettyTitle(baseName(r.path)), category: cat, file: r.path, fileName: baseName(r.path) });
+      P.pads.push(p);
+      added.push(p);
+      loadPad(p);
+    }
+    if (!added.length) return;
+    savePads();
+    renderPadCats();
+    renderPads();
+    toast(`Added ${added.length} sound effect${added.length === 1 ? '' : 's'} to “${cat}”`);
+  }
+
+  // Put a pad into the show as an ordinary audio cue (with the pad's settings)
+  async function padToCue(p, idx) {
+    if (document.body.classList.contains('show-mode')) return toast('Turn off Show Mode to add cues');
+    let file = p.file;
+    let blobKey = null;
+    if ((p.builtin || p.builtinFile) && fc.isDesktop) {
+      const r = await fc.sfxMaterialize(p.fileName, p.name);
+      if (!r || r.error) return toast(`Couldn’t copy “${p.name}”: ${(r && r.error) || 'unknown error'}`, true, 5000);
+      file = r;
+    } else if (p._url) {
+      blobKey = 'blob:' + uid();
+      S.blobs.set(blobKey, await (await fetch(p._url)).blob());
+      file = null;
+    }
+    if (idx == null) idx = S.selectedId && !sel()?._pad ? cueIndex(S.selectedId) + 1 : cueIndex(S.selectedId) >= 0 ? cueIndex(S.selectedId) + 1 : cues().length;
+    pushUndo(true);
+    const copy = JSON.parse(JSON.stringify({ inPoint: p.inPoint, outPoint: p.outPoint, volume: p.volume, pan: p.pan, fadeIn: p.fadeIn, fadeOut: p.fadeOut, loop: p.loop, eq: p.eq, automation: p.automation || [], color: p.color || padColor(p) }));
+    const c = newAudioCue({ ...copy, name: p.name, file, fileName: file ? baseName(file) : p.fileName, retrigger: p.loop ? 'toggle' : 'restart' });
+    if (blobKey) c._blobKey = blobKey;
+    c.number = numberAt(idx);
+    cues().splice(idx, 0, c);
+    if (!S.standbyId) S.standbyId = c.id;
+    S.selectedPad = null;
+    S.selectedId = c.id;
+    markDirty();
+    renderAll();
+    await loadCueAudio(c);
+    renderAll();
+    toast(`Added “${p.name}” as cue ${c.number}`);
+  }
+
+  // Save an audio cue (and its settings) as a new pad
+  async function cueToPad(c) {
+    if (!c || c.type !== 'audio') return;
+    let file = c.file;
+    if (fc.isDesktop && file) {
+      const [r] = await fc.sfxImport([file]);
+      if (!r || r.error) return toast(`Couldn’t copy the file: ${(r && r.error) || 'unknown error'}`, true, 5000);
+      file = r.path;
+    } else if (!file) return toast('Only cues with a file on this computer can be saved as sound effects', true);
+    const copy = JSON.parse(JSON.stringify({ inPoint: c.inPoint, outPoint: c.outPoint, volume: c.volume, pan: c.pan, fadeIn: c.fadeIn, fadeOut: c.fadeOut, loop: c.loop, eq: c.eq, automation: c.automation || [], color: c.color || '' }));
+    const p = newPad({ ...copy, name: cueLabel(c), category: 'My Sounds', file, fileName: baseName(file), retrigger: c.loop ? 'toggle' : 'restart' });
+    P.pads.push(p);
+    loadPad(p);
+    savePads();
+    renderPadCats();
+    renderPads();
+    toast(`Saved “${p.name}” to your sound effects (My Sounds)`);
+  }
+
+  function removePad(p) {
+    if (!p) return;
+    if (!p.builtin && !confirm(`Remove “${p.name}” from your sound effects?\n\nThe audio file stays in Music › FC Theatre › Sound Effects.`)) return;
+    engine.stopCue(p.id, 0.05);
+    P.pads = P.pads.filter((x) => x !== p);
+    if (p.builtin) P.removed.add(p.builtin);
+    if (S.selectedPad === p.id) S.selectedPad = null;
+    savePads();
+    renderPadCats();
+    renderPads();
+    renderInspector();
+    if (p.builtin) toast(`Removed “${p.name}” — ⋯ › Restore built-in sounds brings it back`);
+  }
+  function duplicatePad(p) {
+    const copy = newPad({ ...JSON.parse(JSON.stringify(p)), id: undefined, builtin: null, hotkey: '', midi: '', name: p.name + ' (copy)' });
+    copy.id = 'fx-' + uid();
+    copy._url = p._url;
+    // a copy of a built-in plays the app's own file until it's added to a show
+    if (p.builtin) copy.builtinFile = p.builtin;
+    P.pads.splice(P.pads.indexOf(p) + 1, 0, copy);
+    savePads();
+    renderPadCats();
+    renderPads();
+    selectPad(copy);
+  }
+  function resetPad(p) {
+    pushUndo(true);
+    Object.assign(p, { inPoint: 0, outPoint: null, volume: 0, pan: 0, fadeIn: 0, fadeOut: 0, eq: defaultEq(), automation: [] });
+    engine.updateCue(p);
+    padEdited(p);
+    if (sel() === p) renderInspector();
+  }
+
+  // ── context menu ──
+  let padMenu = null;
+  function closePadMenu() {
+    if (padMenu) padMenu.remove();
+    padMenu = null;
+  }
+  function openMenu(x, y, items) {
+    closePadMenu();
+    padMenu = document.createElement('div');
+    padMenu.className = 'ctx-menu';
+    padMenu.innerHTML = items.map((it, i) => (it === '-' ? '<hr>' : `<button data-i="${i}"${it.danger ? ' class="danger"' : ''}>${esc(it.label)}</button>`)).join('');
+    document.body.appendChild(padMenu);
+    const r = padMenu.getBoundingClientRect();
+    padMenu.style.left = Math.min(x, window.innerWidth - r.width - 6) + 'px';
+    padMenu.style.top = Math.min(y, window.innerHeight - r.height - 6) + 'px';
+    padMenu.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      const it = items[Number(b.dataset.i)];
+      closePadMenu();
+      it.run();
+    });
+  }
+  document.addEventListener('mousedown', (e) => {
+    if (padMenu && !padMenu.contains(e.target)) closePadMenu();
+  });
+  window.addEventListener('blur', closePadMenu);
+
+  function padMenuFor(p, x, y) {
+    openMenu(x, y, [
+      { label: engine.instancesOf(p.id).length ? '■ Stop' : '▶ Play', run: () => (engine.instancesOf(p.id).length ? engine.stopCue(p.id, 0.05) : firePad(p)) },
+      { label: '✎ Edit (EQ, trim, fades, volume)', run: () => selectPad(p) },
+      { label: '＋ Add to cue list', run: () => padToCue(p) },
+      '-',
+      { label: '⧉ Duplicate', run: () => duplicatePad(p) },
+      { label: '↺ Reset EQ, trim and levels', run: () => resetPad(p) },
+      { label: p.builtin ? '🗑 Remove (can be restored)' : '🗑 Remove', danger: true, run: () => removePad(p) },
+    ]);
+  }
+
+  // ── grid events ──
+  const grid = $('sfxGrid');
+  grid.addEventListener('click', (e) => {
+    const el = e.target.closest('.pad');
+    if (!el) return;
+    const p = padById(el.dataset.pad);
+    if (e.altKey || e.metaKey || e.ctrlKey) return selectPad(p);
+    firePad(p);
+  });
+  grid.addEventListener('contextmenu', (e) => {
+    const el = e.target.closest('.pad');
+    if (!el) return;
+    e.preventDefault();
+    padMenuFor(padById(el.dataset.pad), e.clientX, e.clientY);
+  });
+  grid.addEventListener('dragstart', (e) => {
+    const el = e.target.closest('.pad');
+    if (!el) return;
+    e.dataTransfer.effectAllowed = 'copy';
+    e.dataTransfer.setData('text/x-fc-pad', el.dataset.pad);
+    document.body.classList.add('pad-dragging');
+  });
+  grid.addEventListener('dragend', () => {
+    document.body.classList.remove('pad-dragging');
+    body.querySelectorAll('.drag-over-top,.drag-over-bot').forEach((r) => r.classList.remove('drag-over-top', 'drag-over-bot'));
+    $('cuelistWrap').classList.remove('pad-drop');
+  });
+  // drop a pad onto the cue list
+  const isPadDrag = (e) => [...(e.dataTransfer?.types || [])].includes('text/x-fc-pad');
+  $('cuelistWrap').addEventListener('dragover', (e) => {
+    if (!isPadDrag(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    $('cuelistWrap').classList.add('pad-drop');
+    body.querySelectorAll('.drag-over-top,.drag-over-bot').forEach((r) => r.classList.remove('drag-over-top', 'drag-over-bot'));
+    const tr = e.target.closest('tr[data-id]');
+    if (tr) {
+      const r = tr.getBoundingClientRect();
+      tr.classList.add(e.clientY < r.top + r.height / 2 ? 'drag-over-top' : 'drag-over-bot');
+    }
+  });
+  $('cuelistWrap').addEventListener('dragleave', (e) => {
+    if (!isPadDrag(e) || $('cuelistWrap').contains(e.relatedTarget)) return;
+    $('cuelistWrap').classList.remove('pad-drop');
+    body.querySelectorAll('.drag-over-top,.drag-over-bot').forEach((r) => r.classList.remove('drag-over-top', 'drag-over-bot'));
+  });
+  $('cuelistWrap').addEventListener('drop', (e) => {
+    if (!isPadDrag(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const p = padById(e.dataTransfer.getData('text/x-fc-pad'));
+    const tr = e.target.closest('tr[data-id]');
+    let idx = cues().length;
+    if (tr) {
+      const r = tr.getBoundingClientRect();
+      idx = cueIndex(tr.dataset.id) + (e.clientY >= r.top + r.height / 2 ? 1 : 0);
+    }
+    $('cuelistWrap').classList.remove('pad-drop');
+    body.querySelectorAll('.drag-over-top,.drag-over-bot').forEach((r) => r.classList.remove('drag-over-top', 'drag-over-bot'));
+    if (p) padToCue(p, idx);
+  });
+
+  $('sfxSearch').addEventListener('input', (e) => {
+    P.q = e.target.value.trim();
+    renderPads();
+  });
+  $('sfxCat').addEventListener('change', (e) => {
+    P.cat = e.target.value;
+    renderPads();
+  });
+  $('sfxAdd').addEventListener('click', async () => {
+    if (!fc.isDesktop) return toast('Adding sound effects needs the desktop app', true);
+    addPadFiles(await fc.importAudioDialog());
+  });
+  $('sfxStop').addEventListener('click', () => P.pads.forEach((p) => engine.instancesOf(p.id).length && engine.stopCue(p.id, 0.3)));
+  $('sfxMenuBtn').addEventListener('click', (e) => {
+    const r = e.target.getBoundingClientRect();
+    openMenu(r.left - 150, r.bottom + 4, [
+      { label: '＋ Add sound effects…', run: () => $('sfxAdd').click() },
+      { label: '📁 Open sound effects folder', run: () => fc.isDesktop && fc.sfxOpenFolder() },
+      {
+        label: '↺ Restore built-in sounds',
+        run: () => {
+          const n = P.removed.size;
+          P.removed.clear();
+          savePads();
+          initPads().then(() => toast(n ? `Restored ${n} built-in sound${n === 1 ? '' : 's'}` : 'All built-in sounds are already there'));
+        },
+      },
+    ]);
+  });
+
+  // inspector head buttons
+  $('btnPadToCue').addEventListener('click', () => {
+    const p = sel();
+    if (p && p._pad) padToCue(p);
+  });
+  $('btnCueToPad').addEventListener('click', () => {
+    const c = sel();
+    if (c && !c._pad) cueToPad(c);
+  });
+  $('inPadCat').addEventListener('change', (e) => {
+    const p = sel();
+    if (!p || !p._pad) return;
+    p.category = e.target.value.trim() || 'My Sounds';
+    padEdited(p);
+    renderPadCats();
+    renderPads();
+  });
+
+  // progress bars on playing pads
+  function tickPads() {
+    if (!P.ready) return;
+    const els = grid.querySelectorAll('.pad.playing');
+    els.forEach((el) => {
+      const inst = engine.instancesOf(el.dataset.pad)[0];
+      const bar = el.querySelector('.pad-prog');
+      if (!inst || !bar) return;
+      const len = inst.length || 1;
+      const t = inst.elapsed();
+      bar.style.width = (inst.cue.loop ? (t % len) / len : clamp(t / len, 0, 1)) * 100 + '%';
+    });
+  }
+  engine.on('change', renderPadStates);
+
   // ───────────────────────── Resizable layout ─────────────────────────
-  const LAYOUT_DEFAULTS = { right: 330, insp: 330, ctl: 500, dl: 170, cols: {} };
+  const LAYOUT_DEFAULTS = { right: 330, insp: 330, ctl: 500, dl: 170, sfx: 300, cols: {} };
   const L = (() => {
     try {
       return { ...LAYOUT_DEFAULTS, ...JSON.parse(localStorage.getItem('fc-layout') || '{}') };
@@ -3503,13 +4025,14 @@
       insp: [150, Math.max(170, H - 330)],
       ctl: [330, Math.max(340, W - 360)],
       dl: [60, Math.max(70, $('app').querySelector('.right').offsetHeight - 160)],
+      sfx: [110, Math.max(120, $('app').querySelector('.right').offsetHeight - 260)],
     };
   }
   function applyLayout() {
     const lim = layoutLimits();
-    for (const k of ['right', 'insp', 'ctl', 'dl']) {
-      const v = clamp(L[k], lim[k][0], lim[k][1]);
-      appEl.style.setProperty(`--${k === 'right' ? 'right-w' : k === 'insp' ? 'insp-h' : k === 'ctl' ? 'ctl-w' : 'dl-h'}`, v + 'px');
+    for (const k of ['right', 'insp', 'ctl', 'dl', 'sfx']) {
+      const v = clamp(L[k] ?? LAYOUT_DEFAULTS[k], lim[k][0], lim[k][1]);
+      appEl.style.setProperty(`--${k === 'right' ? 'right-w' : k === 'insp' ? 'insp-h' : k === 'ctl' ? 'ctl-w' : k === 'sfx' ? 'sfx-h' : 'dl-h'}`, v + 'px');
     }
     document.querySelectorAll('.cuelist thead th').forEach((th) => {
       const k = th.className;
@@ -3528,7 +4051,7 @@
       e.preventDefault();
       bar.setPointerCapture(e.pointerId);
       const start = vertical ? e.clientX : e.clientY;
-      const startVal = clamp(L[k], ...layoutLimits()[k]);
+      const startVal = clamp(L[k] ?? LAYOUT_DEFAULTS[k], ...layoutLimits()[k]);
       bar.classList.add('dragging');
       document.body.classList.add('resizing', vertical ? 'col' : 'row');
       const move = (ev) => {
@@ -3610,6 +4133,7 @@
 
   // ───────────────────────── Animation loop ─────────────────────────
   function tick() {
+    tickPads();
     // Meters
     const m = engine.readMeters();
     const pct = (v) => clamp(((20 * Math.log10(Math.max(v, 1e-6)) + 60) / 60) * 100, 0, 100);
@@ -3687,6 +4211,8 @@
 
   requestAnimationFrame(tick);
 
+  initPads();
+
   // Exposed for testing / debugging
-  window.FCT = { S, engine, D, dcaList, applyMicScene, getScene, swapMic, captureLevels, con, dbToFader, faderToDb, toast, markDirty, openModal, closeModals, micSceneName, esc, fmtHz, fc, applyMicScene, midiIn, M, L, applyLayout, addAudioCues, fireCue, go, fadeAll, stopAll, pauseAll, loadShowData, saveShow, undo, startDownload };
+  window.FCT = { S, P, padById, firePad, padToCue, cueToPad, selectPad, addPadFiles, removePad, engine, D, dcaList, applyMicScene, getScene, swapMic, captureLevels, con, dbToFader, faderToDb, toast, markDirty, openModal, closeModals, micSceneName, esc, fmtHz, fc, applyMicScene, midiIn, M, L, applyLayout, addAudioCues, fireCue, go, fadeAll, stopAll, pauseAll, loadShowData, saveShow, undo, startDownload };
 })();
