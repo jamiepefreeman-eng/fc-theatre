@@ -207,8 +207,14 @@ class ConsoleLink {
       if (st.fader != null) this._send(`/ch/${ch2(st.ch)}/mix/fader`, [{ f: Math.min(1, Math.max(0, st.fader)) }]);
       if (st.on != null) this._send(`/ch/${ch2(st.ch)}/mix/on`, [st.on ? 1 : 0]);
       if (st.dca != null) this._send(`/ch/${ch2(st.ch)}/grp/dca`, [st.dca]);
+      // scribble strip colour: 0 = off (blank), 1–7 colours, 8–15 inverted
+      if (st.color != null) this._send(`/ch/${ch2(st.ch)}/config/color`, [st.color | 0]);
     }
     return this.connected;
+  }
+
+  queryColors(channels) {
+    for (const n of channels) this._send(`/ch/${ch2(n)}/config/color`);
   }
 
   queryFaders(channels) {
@@ -306,6 +312,8 @@ class ConsoleLink {
     let r;
     if ((r = m.address.match(/^\/ch\/(\d\d)\/config\/name$/))) {
       this.onEvent({ type: 'name', ch: Number(r[1]), name: m.args[0] || '' });
+    } else if ((r = m.address.match(/^\/ch\/(\d\d)\/config\/color$/))) {
+      this.onEvent({ type: 'color', ch: Number(r[1]), color: m.args[0] | 0 });
     } else if ((r = m.address.match(/^\/ch\/(\d\d)\/mix\/fader$/))) {
       this.onEvent({ type: 'fader', ch: Number(r[1]), value: m.args[0] });
     } else if ((r = m.address.match(/^\/ch\/(\d\d)\/mix\/on$/))) {

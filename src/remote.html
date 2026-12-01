@@ -40,6 +40,7 @@
   .go:active, .go.flash { transform:scale(.98); filter:brightness(1.25); }
   .go:disabled { filter:grayscale(1) brightness(.45); }
   .nav { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .nav.nav3 { grid-template-columns:1fr 1fr 1fr; }
   .row3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; }
   .b { background:var(--panel2); border:1px solid var(--line); border-radius:12px; padding:14px 6px; font-weight:700; font-size:13px; letter-spacing:.06em; display:flex; flex-direction:column; align-items:center; gap:3px; }
   .b i { font-style:normal; font-size:20px; line-height:1; }
@@ -131,8 +132,9 @@
         <div class="fbr-b"><button class="b fbr-apply" id="fbrApply">Notch it</button><button class="b" id="fbrFreeze">Freeze</button></div>
       </div>
       <button class="go" id="go">GO</button>
-      <div class="nav">
+      <div class="nav nav3">
         <button class="b" data-cmd="prev"><i>▲</i>Previous</button>
+        <button class="b" data-cmd="micsHome" title="Mics: Home"><i>🏠</i>Mics home</button>
         <button class="b" data-cmd="next"><i>▼</i>Next</button>
       </div>
       <div class="row3">

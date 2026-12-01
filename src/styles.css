@@ -521,3 +521,9 @@ body.resizing.row { cursor: row-resize !important; }
 .cell .lvl-in { width: 46px; font-size: 11px; font-family: var(--mono); text-align: center; padding: 1px 2px !important; background: #1d2b22 !important; border: 1px solid #2f5a3d !important; color: #bff0cf; border-radius: 4px; }
 .cell select + .lvl-in { margin-top: 2px; }
 .cell.has-sel { padding: 3px 2px !important; }
+
+/* ───── Home row + live DCA ───── */
+.scene-grid tr.home-row td { background: rgba(207,128,53,.06); border-bottom: 2px solid var(--line2); }
+.scene-grid tr.home-row .sc-name input { color: var(--orange); font-weight: 700; }
+.dca-name.live-dca { border-color: rgba(76,194,122,.5); }
+.dca-name.live-dca input { color: var(--green); font-weight: 700; }

@@ -563,6 +563,7 @@ ipcMain.handle('console:status', () => desk.status());
 ipcMain.handle('console:discover', () => desk.discover());
 ipcMain.handle('console:query', (_e, channels) => desk.queryChannels(channels || []));
 ipcMain.handle('console:apply', (_e, states) => desk.apply(states || []));
+ipcMain.handle('console:query-colors', (_e, chs) => desk.queryColors(chs || []));
 ipcMain.handle('console:query-faders', (_e, chs) => desk.queryFaders(chs || []));
 ipcMain.handle('console:copy-channel', (_e, from, to) => desk.copyChannel(from, to));
 ipcMain.handle('console:main-eq', (_e, band, p) => desk.setMainEqBand(band, p));

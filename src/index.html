@@ -127,7 +127,7 @@
         <div class="mics-panel" id="micsPanel" hidden>
           <div class="panel-title">MICS <span class="mic-scene-name" id="micSceneName">—</span>
             <span class="grow"></span>
-            <button class="row-btn" id="btnMicsAllOff" title="Mute every actor mic">All off</button>
+            <button class="row-btn" id="btnMicsAllOff" title="Home: every mic visible, all muted except the ones set for Home">🏠 Home</button>
           </div>
           <div class="mic-chips" id="micChips"></div>
         </div>
@@ -564,6 +564,10 @@
           <span class="grow"></span>
           <label class="chk" title="When a scene unmutes a mic, put it on its DCA group(s); when it mutes, take it off"><input type="checkbox" id="conUseDca" /> Auto-assign DCAs</label>
         </div>
+        <div class="row con-row">
+          <label class="chk" title="Pick a DCA that always holds every unmuted mic. Spill it on the desk to see only who is on."><span>Live mics DCA</span> <select id="conLiveDca" class="small-select"></select></label>
+          <label class="chk" title="Muted actors' scribble strips go blank; live ones keep their colour. Home shows everyone."><input type="checkbox" id="conDarkStrips" /> Dark scribble strips for muted mics</label>
+        </div>
         <div class="dca-setup" id="dcaSetup" hidden>
           <div class="row con-row dca-names" id="dcaNames"></div>
           <div class="row con-row">
@@ -577,7 +581,7 @@
 
       <div class="con-sec grow-sec">
         <div class="row con-row" style="margin-bottom:6px">
-          <div class="dim small-cap">3 · MIC SCENES <span class="dim" style="letter-spacing:0;font-weight:400">— click a box to turn that mic on for the scene. ▶ sends it to the console now. ⤓ captures the console's current fader levels into the scene.</span></div>
+          <div class="dim small-cap">3 · MIC SCENES <span class="dim" style="letter-spacing:0;font-weight:400">— click a box to turn that mic on for the scene. ▶ sends it to the console now. ⤓ captures the console's current fader levels into the scene. 🏠 Home is the between-acts state: everyone visible, muted except the mics ticked on its row.</span></div>
           <span class="grow"></span>
           <label class="chk" title="Show a fader level for each mic in each scene"><input type="checkbox" id="conShowLevels" /> Levels</label>
           <button class="btn" id="btnConAddScene">＋ Scene</button>
