@@ -80,6 +80,23 @@
     if (nodes.high.type !== ht) nodes.high.type = ht;
   }
 
+  // dB level of an automation line at file time t (straight lines in dB between points)
+  function autoDbAt(pts, t) {
+    if (!pts.length) return 0;
+    if (t <= pts[0].t) return pts[0].db;
+    for (let i = 1; i < pts.length; i++) {
+      if (t <= pts[i].t) {
+        const a = pts[i - 1],
+          b = pts[i];
+        const f = b.t > a.t ? (t - a.t) / (b.t - a.t) : 1;
+        const da = Math.max(a.db, MIN_DB),
+          db = Math.max(b.db, MIN_DB);
+        return da + (db - da) * f;
+      }
+    }
+    return pts[pts.length - 1].db;
+  }
+
   function makeEqNodes(ctx) {
     const hpf = ctx.createBiquadFilter();
     hpf.type = 'highpass';
@@ -117,11 +134,13 @@
       this.eq = makeEqNodes(ctx);
       this.env = ctx.createGain();
       this.level = ctx.createGain();
+      this.auto = ctx.createGain(); // volume automation line
       this.vol = ctx.createGain();
       this.pan = ctx.createStereoPanner();
       this.eq.output.connect(this.env);
       this.env.connect(this.level);
-      this.level.connect(this.vol);
+      this.level.connect(this.auto);
+      this.auto.connect(this.vol);
       this.vol.connect(this.pan);
       this.pan.connect(engine.master);
 
@@ -139,8 +158,52 @@
       return this.outPoint - this.inPoint;
     }
 
+    // Volume automation: follow the cue's line of points from file-time `offset`,
+    // starting at context time `when`. Ramps are split into small steps so the
+    // level changes evenly in dB (how ears hear it), not in raw gain.
+    _scheduleAuto(offset, when, cancelFrom) {
+      const p = this.auto.gain;
+      p.cancelScheduledValues(cancelFrom);
+      const pts = (this.cue.automation || []).slice().sort((a, b) => a.t - b.t);
+      if (!pts.length) {
+        p.setValueAtTime(1, Math.max(cancelFrom, this.ctx.currentTime));
+        return;
+      }
+      const end = this.outPoint;
+      const times = [offset, ...pts.map((q) => q.t).filter((t) => t > offset && t < end), end];
+      const g = (t) => dbToGain(autoDbAt(pts, t));
+      p.setValueAtTime(g(offset), when);
+      for (let i = 1; i < times.length; i++) {
+        const a = times[i - 1],
+          b = times[i];
+        const steps = Math.max(1, Math.min(24, Math.ceil((b - a) / 0.08)));
+        for (let k = 1; k <= steps; k++) {
+          const t = a + ((b - a) * k) / steps;
+          p.linearRampToValueAtTime(g(t), when + (t - offset));
+        }
+      }
+    }
+
+    // For looping cues: re-arm the automation just before each loop restarts
+    _autoLoopTick() {
+      if (!this.cue.loop || this.state !== 'playing' || !(this.cue.automation || []).length) return;
+      const len = this.length;
+      const now = this.ctx.currentTime;
+      const firstWrap = this.startCtx + (this.outPoint - this.startOffset);
+      const next = now < firstWrap ? firstWrap : firstWrap + Math.ceil((now - firstWrap) / len) * len;
+      if (this._autoArmed === next || next - now > 0.3) return;
+      this._scheduleAuto(this.inPoint, next + 0.0005, next + 0.0005);
+      this._autoArmed = next;
+    }
+
     updateParams(immediate) {
       const c = this.cue;
+      if (!immediate && this.state === 'playing' && this.src) {
+        const now = this.ctx.currentTime + 0.02;
+        const pos = this.position() + 0.02;
+        if (pos < this.outPoint) this._scheduleAuto(pos, now, this.ctx.currentTime);
+        this._autoArmed = null;
+      }
       const t = this.ctx.currentTime;
       if (immediate) {
         this.vol.gain.value = dbToGain(c.volume ?? 0);
@@ -223,6 +286,8 @@
       this.src = src;
       this.startCtx = when;
       this.startOffset = offset;
+      this._autoArmed = null;
+      this._scheduleAuto(offset, when, ctx.currentTime);
     }
 
     play(fromPosition) {
@@ -312,6 +377,7 @@
         return { a, data: new Float32Array(a.fftSize), peak: 0, hold: 0, holdT: 0 };
       });
 
+      setInterval(() => this.instances.forEach((i) => i._autoLoopTick()), 50);
       this.buffers = new Map(); // key -> AudioBuffer
       this.peaks = new WeakMap(); // AudioBuffer -> peaks
       this.instances = new Map(); // id -> Instance
@@ -487,5 +553,5 @@
     }
   }
 
-  window.FCAudio = { Engine, dbToGain, gainToDb, defaultEq, MIN_DB };
+  window.FCAudio = { Engine, dbToGain, gainToDb, defaultEq, MIN_DB, autoDbAt };
 })();

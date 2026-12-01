@@ -410,3 +410,36 @@ body.resizing.row { cursor: row-resize !important; }
 .band input.q-off { opacity: .35; }
 
 .brand-ver { color: var(--dim2); letter-spacing: .08em; font-weight: 500; }
+
+/* ───── Volume automation ───── */
+.auto-btn.active-mode { background: #3b3220; border-color: var(--amber); color: var(--amber); }
+.wave-help .help-auto { display: none; color: var(--amber); }
+.wave-wrap.auto-mode .wave-help .help-normal { display: none; }
+.wave-wrap.auto-mode .wave-help .help-auto { display: inline; }
+.wave-wrap.auto-mode { border-color: rgba(229,179,60,.5); }
+
+/* ───── DCA groups ───── */
+.dca-names { gap: 6px; }
+.dca-name { display: flex; align-items: center; gap: 4px; background: var(--bg2); border: 1px solid var(--line); border-radius: 7px; padding: 3px 4px 3px 8px; }
+.dca-name b { font-size: 10px; color: var(--dim); letter-spacing: .08em; }
+.dca-name input { width: 92px; background: var(--bg); border: 1px solid var(--line2); border-radius: 5px; padding: 3px 6px; font-size: 12px; }
+.mic-setup-wrap { margin-top: 10px; max-height: 26vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg2); }
+.mic-setup-wrap:empty { display: none; }
+.mic-setup { border-collapse: collapse; font-size: 12px; width: 100%; }
+.mic-setup th { position: sticky; top: 0; background: var(--panel); color: var(--dim); font-size: 10px; letter-spacing: .08em; font-weight: 700; padding: 6px 6px; text-align: center; white-space: nowrap; z-index: 1; }
+.mic-setup th.l { text-align: left; }
+.mic-setup td { border-top: 1px solid #242424; padding: 3px 6px; text-align: center; }
+.mic-setup td.ch { font-family: var(--mono); color: var(--dim); width: 40px; }
+.mic-setup td.nm { text-align: left; }
+.mic-setup td.nm input { width: 100%; min-width: 120px; background: transparent; border: 1px solid transparent; border-radius: 5px; padding: 4px 6px; }
+.mic-setup td.nm input:focus { border-color: var(--orange); background: var(--bg); outline: none; }
+.mic-setup input[type=checkbox] { accent-color: var(--orange); width: 16px; height: 16px; cursor: pointer; }
+.mic-setup .dca-col { min-width: 64px; max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
+.mic-setup .x { background: none; border: none; color: var(--dim2); cursor: pointer; }
+.mic-setup .x:hover { color: var(--red); }
+.mic-chip .dca-badge { font-size: 9px; opacity: .7; margin-left: 4px; }
+.dca-name b { white-space: nowrap; }
+.mic-h { width: 54px; min-width: 54px; }
+.cell { width: 54px; }
+.cell select { width: 50px; }
+.wave-fields { gap: 10px; }

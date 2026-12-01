@@ -165,6 +165,14 @@ class ConsoleLink {
     }
   }
 
+  // DCA names
+  queryDcas(count) {
+    for (let n = 1; n <= count; n++) this._send(`/dca/${n}/config/name`);
+  }
+  setDcaName(n, name) {
+    this._send(`/dca/${n}/config/name`, [String(name || '').slice(0, 12)]);
+  }
+
   // states: [{ ch, on: bool, dca?: bitmask|null }]
   apply(states) {
     if (!this.ip) return false;
@@ -235,6 +243,8 @@ class ConsoleLink {
       this.onEvent({ type: 'name', ch: Number(r[1]), name: m.args[0] || '' });
     } else if ((r = m.address.match(/^\/ch\/(\d\d)\/mix\/on$/))) {
       this.onEvent({ type: 'on', ch: Number(r[1]), on: !!m.args[0] });
+    } else if ((r = m.address.match(/^\/dca\/(\d)\/config\/name$/))) {
+      this.onEvent({ type: 'dcaName', dca: Number(r[1]), name: m.args[0] || '' });
     } else if ((r = m.address.match(/^\/ch\/(\d\d)\/grp\/dca$/))) {
       this.onEvent({ type: 'dca', ch: Number(r[1]), dca: m.args[0] | 0 });
     }

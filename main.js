@@ -470,6 +470,8 @@ ipcMain.handle('console:status', () => desk.status());
 ipcMain.handle('console:discover', () => desk.discover());
 ipcMain.handle('console:query', (_e, channels) => desk.queryChannels(channels || []));
 ipcMain.handle('console:apply', (_e, states) => desk.apply(states || []));
+ipcMain.handle('console:query-dcas', (_e, count) => desk.queryDcas(count || 8));
+ipcMain.handle('console:set-dca-name', (_e, n, name) => desk.setDcaName(n, name));
 
 app.on('will-quit', () => {
   remote.stop();

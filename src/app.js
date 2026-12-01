@@ -78,7 +78,7 @@
       version: 1,
       name: 'Untitled Show',
       settings: { masterDb: 0, outputDeviceId: '', panicFade: 2, defFadeIn: 0, defFadeOut: 0, autoAdvance: true },
-      console: { board: 'x32', ip: '', useDca: false, mics: [], scenes: [] },
+      console: { board: 'x32', ip: '', useDca: false, mics: [], scenes: [], dcas: [] },
       cues: [],
     };
   }
@@ -450,7 +450,7 @@
       c.type === 'audio'
         ? esc(c.notes || c.fileName || '')
         : esc(c.type === 'fade' ? `to ${fmtDb(c.fadeTo)}${c.stopAfter ? ' · then stop' : ''}` : c.type === 'mics' ? 'mic scene' : 'stop');
-    const fades = c.type === 'audio' ? `${(c.fadeIn || 0).toFixed(1)} / ${(c.fadeOut || 0).toFixed(1)}${c.loop ? ' ⟲' : ''}` : '';
+    const fades = c.type === 'audio' ? `${(c.fadeIn || 0).toFixed(1)} / ${(c.fadeOut || 0).toFixed(1)}${c.loop ? ' ⟲' : ''}${(c.automation || []).length ? ' ∿' : ''}` : '';
     const follow = c.follow === 'continue' ? '<span class="follow-tag" title="Auto-continue">⇉</span>' : c.follow === 'follow' ? '<span class="follow-tag" title="Auto-follow">↧</span>' : '';
     const pw = c.preWait > 0 ? `<span class="dim" title="Pre-wait"> +${c.preWait}s</span>` : '';
     return `
@@ -1362,6 +1362,67 @@
     marker(xi, '#4cc27a', 'IN', false);
     marker(xo, '#e0524a', 'OUT', true);
 
+    // Volume automation line
+    const pts = autoPts(c);
+    if (pts.length || autoMode) {
+      const yOf = (db) => autoY(db, H, dpr);
+      g.save();
+      if (!autoMode) g.globalAlpha = 0.75;
+      // guide lines at 0 dB and -20 dB while editing
+      if (autoMode) {
+        g.setLineDash([4 * dpr, 4 * dpr]);
+        g.strokeStyle = 'rgba(255,255,255,.18)';
+        g.lineWidth = 1;
+        [0, -20].forEach((db) => {
+          g.beginPath();
+          g.moveTo(0, yOf(db));
+          g.lineTo(W, yOf(db));
+          g.stroke();
+        });
+        g.setLineDash([]);
+        g.fillStyle = 'rgba(255,255,255,.35)';
+        g.font = `${9 * dpr}px ui-monospace, monospace`;
+        g.fillText('0 dB', 4 * dpr, yOf(0) - 3 * dpr);
+        g.fillText('-20', 4 * dpr, yOf(-20) - 3 * dpr);
+      }
+      g.strokeStyle = '#e5b33c';
+      g.lineWidth = 2 * dpr;
+      g.beginPath();
+      if (!pts.length) {
+        g.moveTo(0, yOf(0));
+        g.lineTo(W, yOf(0));
+      } else {
+        g.moveTo(0, yOf(pts[0].db));
+        // sample the line so the dB-straight segments draw accurately
+        for (let px = 0; px <= W; px += 3 * dpr) g.lineTo(px, yOf(window.FCAudio.autoDbAt(pts, (px / W) * dur)));
+      }
+      g.stroke();
+      pts.forEach((p, i) => {
+        const active = autoDrag === i || autoHover === i;
+        g.beginPath();
+        g.arc(x(p.t), yOf(p.db), (active ? 6 : 4.5) * dpr, 0, Math.PI * 2);
+        g.fillStyle = active ? '#fff' : '#e5b33c';
+        g.fill();
+        g.strokeStyle = '#121212';
+        g.lineWidth = 1.5 * dpr;
+        g.stroke();
+      });
+      const fi2 = autoDrag ?? autoHover;
+      if (fi2 != null && pts[fi2]) {
+        const p = pts[fi2];
+        const txt = `${fmtTime(p.t)}  ${p.db <= MIN_DB ? '−∞' : (p.db > 0 ? '+' : '') + p.db.toFixed(1)} dB`;
+        g.font = `${10 * dpr}px ui-monospace, monospace`;
+        const tw = g.measureText(txt).width + 10 * dpr;
+        const tx = clamp(x(p.t) - tw / 2, 2 * dpr, W - tw - 2 * dpr);
+        const ty = yOf(p.db) > 40 * dpr ? yOf(p.db) - 26 * dpr : yOf(p.db) + 12 * dpr;
+        g.fillStyle = 'rgba(20,20,20,.92)';
+        g.fillRect(tx, ty, tw, 16 * dpr);
+        g.fillStyle = '#f1f1f1';
+        g.fillText(txt, tx + 5 * dpr, ty + 12 * dpr);
+      }
+      g.restore();
+    }
+
     // Playheads
     for (const inst of engine.instancesOf(c.id)) {
       const px = x(inst.position());
@@ -1369,6 +1430,62 @@
       g.fillRect(px - 1 * dpr, 0, 2 * dpr, H);
     }
   }
+
+  // ───── Volume automation editing ─────
+  let autoMode = false;
+  let autoDrag = null;
+  let autoHover = null;
+  const AUTO_TOP = 6,
+    AUTO_BOTTOM = -40;
+  const autoPts = (c) => (c && c.automation ? c.automation : []);
+  function autoY(db, H, dpr) {
+    const pad = 8 * dpr;
+    const d = db <= MIN_DB ? AUTO_BOTTOM - 4 : db;
+    const f = clamp((AUTO_TOP - d) / (AUTO_TOP - (AUTO_BOTTOM - 4)), 0, 1);
+    return pad + f * (H - 2 * pad);
+  }
+  function autoDb(y, H, dpr) {
+    const pad = 8 * dpr;
+    const f = clamp((y - pad) / (H - 2 * pad), 0, 1);
+    const db = AUTO_TOP - f * (AUTO_TOP - (AUTO_BOTTOM - 4));
+    return db < AUTO_BOTTOM ? MIN_DB : Math.round(db * 2) / 2;
+  }
+  function autoHit(ex, ey) {
+    const { c, dpr, H, x } = waveGeom();
+    const r = wave.getBoundingClientRect();
+    const px = (ex - r.left) * dpr,
+      py = (ey - r.top) * dpr;
+    let best = null,
+      bd = 10 * dpr;
+    autoPts(c).forEach((p, i) => {
+      const d = Math.hypot(x(p.t) - px, autoY(p.db, H, dpr) - py);
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    });
+    return best;
+  }
+  function sortAuto(c, keepIndex) {
+    const keep = c.automation[keepIndex];
+    c.automation.sort((a, b) => a.t - b.t);
+    return c.automation.indexOf(keep);
+  }
+  function setAutoMode(on) {
+    autoMode = on;
+    $('btnAutoMode').classList.toggle('active-mode', on);
+    $('waveWrap').classList.toggle('auto-mode', on);
+    autoHover = null;
+    waveDirty = true;
+  }
+  $('btnAutoMode').addEventListener('click', () => setAutoMode(!autoMode));
+  $('btnAutoClear').addEventListener('click', () => {
+    const c = sel();
+    if (!c || !autoPts(c).length) return;
+    pushUndo(true);
+    c.automation = [];
+    edited(c);
+  });
 
   function waveHit(ex, ey) {
     const { c, dpr, dur, x } = waveGeom();
@@ -1389,12 +1506,67 @@
   }
 
   wave.addEventListener('mousemove', (e) => {
-    if (waveDrag) return;
+    if (waveDrag || autoDrag != null) return;
+    if (autoMode) {
+      const h = autoHit(e.clientX, e.clientY);
+      wave.style.cursor = h != null ? 'grab' : 'copy';
+      if (h !== autoHover) {
+        autoHover = h;
+        waveDirty = true;
+      }
+      return;
+    }
     const h = waveHit(e.clientX, e.clientY);
     wave.style.cursor = h ? 'ew-resize' : 'crosshair';
   });
+  wave.addEventListener('mouseleave', () => {
+    if (autoHover != null) {
+      autoHover = null;
+      waveDirty = true;
+    }
+  });
+  wave.addEventListener('contextmenu', (e) => {
+    if (!autoMode) return;
+    e.preventDefault();
+    const c = sel();
+    const i = autoHit(e.clientX, e.clientY);
+    if (c && i != null) {
+      pushUndo(true);
+      c.automation.splice(i, 1);
+      autoHover = null;
+      edited(c);
+    }
+  });
   wave.addEventListener('mousedown', (e) => {
     if (document.body.classList.contains('show-mode')) return;
+    if (autoMode) {
+      if (e.button !== 0) return;
+      const c = sel();
+      const { dpr, H, t, dur } = waveGeom();
+      if (!c || !dur) return;
+      e.preventDefault();
+      pushUndo(true);
+      let i = autoHit(e.clientX, e.clientY);
+      if (e.altKey && i != null) {
+        c.automation.splice(i, 1);
+        edited(c);
+        return;
+      }
+      if (i == null) {
+        const r = wave.getBoundingClientRect();
+        if (!c.automation) c.automation = [];
+        const tm = Math.round(t((e.clientX - r.left) * dpr) * 100) / 100;
+        const pts = autoPts(c);
+        // A new point lands on the current line (so adding it doesn't change the sound) unless there is no line yet
+        const db = pts.length ? Math.round(window.FCAudio.autoDbAt(pts, tm) * 2) / 2 : autoDb((e.clientY - r.top) * dpr, H, dpr);
+        c.automation.push({ t: tm, db });
+        i = sortAuto(c, c.automation.length - 1);
+        edited(c);
+      }
+      autoDrag = i;
+      wave.style.cursor = 'grabbing';
+      return;
+    }
     const h = waveHit(e.clientX, e.clientY);
     if (!h) return;
     pushUndo(true);
@@ -1402,6 +1574,18 @@
     e.preventDefault();
   });
   window.addEventListener('mousemove', (e) => {
+    if (autoDrag != null) {
+      const c = sel();
+      const { dpr, H, t } = waveGeom();
+      if (!c || !c.automation[autoDrag]) return;
+      const r = wave.getBoundingClientRect();
+      const p = c.automation[autoDrag];
+      p.t = Math.round(t((e.clientX - r.left) * dpr) * 100) / 100;
+      p.db = autoDb((e.clientY - r.top) * dpr, H, dpr);
+      autoDrag = sortAuto(c, autoDrag);
+      edited(c);
+      return;
+    }
     if (!waveDrag) return;
     const { c, dpr, dur, t } = waveGeom();
     if (!c) return;
@@ -1416,10 +1600,28 @@
     edited(c);
     syncInspectorValues();
   });
-  window.addEventListener('mouseup', () => (waveDrag = null));
+  window.addEventListener('mouseup', () => {
+    waveDrag = null;
+    if (autoDrag != null) {
+      autoDrag = null;
+      waveDirty = true;
+      wave.style.cursor = autoMode ? 'grab' : 'crosshair';
+    }
+  });
   wave.addEventListener('dblclick', (e) => {
     const { c, dpr, t } = waveGeom();
     if (!c) return;
+    if (autoMode) {
+      // double-click a point to remove it
+      const i = autoHit(e.clientX, e.clientY);
+      if (i != null) {
+        pushUndo(true);
+        c.automation.splice(i, 1);
+        autoHover = null;
+        edited(c);
+      }
+      return;
+    }
     const r = wave.getBoundingClientRect();
     fireCue(c, { preview: true, from: t((e.clientX - r.left) * dpr) });
   });
@@ -2262,13 +2464,29 @@
     return [...out];
   }
   const maxCh = () => (con().board === 'xair' ? 16 : 32);
+  const dcaCount = () => (con().board === 'xair' ? 4 : 8);
+  function dcaList() {
+    const c = con();
+    if (!c.dcas) c.dcas = [];
+    for (let n = 1; n <= dcaCount(); n++) if (!c.dcas.find((d) => d.n === n)) c.dcas.push({ n, name: '' });
+    c.dcas.sort((a, b) => a.n - b.n);
+    return c.dcas.filter((d) => d.n <= dcaCount());
+  }
+  const dcaLabel = (n) => dcaList().find((d) => d.n === n)?.name || `DCA ${n}`;
+  const maskNames = (mask) =>
+    dcaList()
+      .filter((d) => mask & (1 << (d.n - 1)))
+      .map((d) => dcaLabel(d.n))
+      .join(', ');
 
   function micStates(scene) {
     const c = con();
     return c.mics.map((m) => {
       const v = scene ? scene.on[m.ch] : undefined;
       const on = v != null;
-      return { ch: m.ch, on, dca: c.useDca ? (on && v > 0 ? 1 << (v - 1) : 0) : null };
+      // DCA: a scene override (1..8) wins, otherwise the mic's own DCA group(s); muted mics leave all DCAs
+      const dca = c.useDca ? (on ? (v > 0 ? 1 << (v - 1) : m.dca || 0) : 0) : null;
+      return { ch: m.ch, on, dca };
     });
   }
 
@@ -2316,7 +2534,10 @@
     $('micsPanel').hidden = !c.mics.length;
     $('micSceneName').textContent = D.current ? micSceneName(D.current) : '—';
     $('micChips').innerHTML = c.mics
-      .map((m) => `<span class="mic-chip ${D.live[m.ch] ? 'on' : ''}" data-ch="${m.ch}" title="Click to turn ${esc(micName(m))} ${D.live[m.ch] ? 'off' : 'on'}"><span class="n">${m.ch}</span>${esc(micName(m))}</span>`)
+      .map((m) => {
+        const badge = c.useDca && m.dca ? `<span class="dca-badge">${dcaList().filter((d) => m.dca & (1 << (d.n - 1))).map((d) => d.n).join('+')}</span>` : '';
+        return `<span class="mic-chip ${D.live[m.ch] ? 'on' : ''}" data-ch="${m.ch}" title="Click to turn ${esc(micName(m))} ${D.live[m.ch] ? 'off' : 'on'}${m.dca && c.useDca ? ' · DCA: ' + esc(maskNames(m.dca)) : ''}"><span class="n">${m.ch}</span>${esc(micName(m))}${badge}</span>`;
+      })
       .join('');
     const btn = $('btnConsole');
     btn.classList.toggle('on', !!D.status.connected);
@@ -2328,7 +2549,9 @@
     if (!chip) return;
     const ch = Number(chip.dataset.ch);
     D.current = null;
-    sendMicStates([{ ch, on: !D.live[ch], dca: null }], `Ch ${ch}`);
+    const m = con().mics.find((x) => x.ch === ch);
+    const on = !D.live[ch];
+    sendMicStates([{ ch, on, dca: con().useDca ? (on ? m?.dca || 0 : 0) : null }], `Ch ${ch}`);
   });
   $('btnMicsAllOff').addEventListener('click', () => {
     D.current = null;
@@ -2352,11 +2575,88 @@
       $('btnConConnect').textContent = D.status.ip ? 'Disconnect' : 'Connect';
       $('btnConConnect').classList.toggle('primary', !D.status.ip);
     }
+    renderMicSetup();
     $('conFound').innerHTML = D.found
       .map((f, i) => `<button class="btn ghost" data-found="${i}">${esc(f.model || '')} “${esc(f.name || '')}” · ${esc(f.ip)}</button>`)
       .join('');
     renderSceneGrid();
   }
+
+  function renderMicSetup() {
+    const c = con();
+    const dcas = dcaList();
+    $('dcaSetup').hidden = !c.useDca;
+    $('dcaNames').innerHTML = dcas
+      .map((d) => `<label class="dca-name"><b>DCA ${d.n}</b><input data-dca-name="${d.n}" value="${esc(d.name || '')}" placeholder="e.g. ${['Leads', 'Supporting', 'Ensemble', 'Kids', 'Choir', 'Narrator', 'Band', 'FX'][d.n - 1] || ''}" maxlength="12" /></label>`)
+      .join('');
+    if (!c.mics.length) {
+      $('micSetup').innerHTML = '';
+      return;
+    }
+    const head = `<tr><th class="l">CH</th><th class="l">MIC / CHARACTER</th>${c.useDca ? dcas.map((d) => `<th class="dca-col" title="DCA ${d.n}">${esc(dcaLabel(d.n))}</th>`).join('') : ''}<th></th></tr>`;
+    const rows = c.mics
+      .map(
+        (m) => `<tr><td class="ch">${m.ch}</td><td class="nm"><input data-setup-name="${m.ch}" value="${esc(m.name || '')}" placeholder="Ch ${m.ch}" /></td>${
+          c.useDca ? dcas.map((d) => `<td><input type="checkbox" data-mic-dca="${m.ch}:${d.n}" ${m.dca & (1 << (d.n - 1)) ? 'checked' : ''} /></td>`).join('') : ''
+        }<td><button class="x" data-mic-del="${m.ch}" title="Remove this mic">✕</button></td></tr>`
+      )
+      .join('');
+    $('micSetup').innerHTML = `<table class="mic-setup"><thead>${head}</thead><tbody>${rows}</tbody></table>`;
+  }
+
+  $('dcaNames').addEventListener('change', (e) => {
+    const n = Number(e.target.dataset.dcaName);
+    if (!n) return;
+    pushUndo(true);
+    dcaList().find((d) => d.n === n).name = e.target.value.trim();
+    markDirty();
+    renderMicSetup();
+    renderSceneGrid();
+    renderMicsPanel();
+  });
+  $('micSetup').addEventListener('change', (e) => {
+    const t = e.target;
+    const c = con();
+    if (t.dataset.micDca) {
+      const [ch, n] = t.dataset.micDca.split(':').map(Number);
+      const m = c.mics.find((x) => x.ch === ch);
+      pushUndo(true);
+      const bit = 1 << (n - 1);
+      m.dca = t.checked ? (m.dca || 0) | bit : (m.dca || 0) & ~bit;
+      markDirty();
+      renderMicsPanel();
+      renderSceneGrid();
+      // If this mic is live right now, move it to its new groups straight away
+      if (D.live[ch] && c.useDca && D.status.connected) fc.consoleApply([{ ch, on: true, dca: m.dca }]);
+    } else if (t.dataset.setupName) {
+      pushUndo(true);
+      c.mics.find((x) => x.ch === Number(t.dataset.setupName)).name = t.value;
+      conChanged();
+      renderSceneGrid();
+    }
+  });
+  $('micSetup').addEventListener('click', (e) => {
+    const del = e.target.closest('[data-mic-del]');
+    if (!del) return;
+    const ch = Number(del.dataset.micDel);
+    if (!confirm(`Stop controlling channel ${ch}? It will be removed from every scene.`)) return;
+    pushUndo(true);
+    con().mics = con().mics.filter((m) => m.ch !== ch);
+    con().scenes.forEach((sc) => delete sc.on[ch]);
+    conChanged();
+    renderConsoleModal();
+  });
+  $('btnDcaPull').addEventListener('click', () => {
+    if (!D.status.connected) return toast('Connect to the console first', true);
+    D.pullDcas = true;
+    fc.consoleQueryDcas(dcaCount());
+    setTimeout(() => (D.pullDcas = false), 2000);
+  });
+  $('btnDcaPush').addEventListener('click', async () => {
+    if (!D.status.connected) return toast('Connect to the console first', true);
+    for (const d of dcaList()) if (d.name) await fc.consoleSetDcaName(d.n, d.name);
+    toast('DCA names sent to the console');
+  });
 
   function renderSceneGrid() {
     const c = con();
@@ -2365,7 +2665,7 @@
       wrap.innerHTML = '<div class="scene-empty">Add your actor mic channels above (for example <b>1-12</b>), then add scenes.</div>';
       return;
     }
-    const dcaMax = c.board === 'xair' ? 4 : 8;
+    const dcaMax = dcaCount();
     const head = `<tr><th class="sc-name-h">SCENE</th>${c.mics
       .map(
         (m) => `<th class="mic-h" title="Channel ${m.ch}"><span class="mic-ch">${m.ch}</span><input data-mic-name="${m.ch}" value="${esc(m.name || '')}" placeholder="Ch ${m.ch}" /><button class="mic-x" data-mic-del="${m.ch}" title="Remove this mic">✕</button></th>`
@@ -2379,7 +2679,7 @@
             const on = v != null;
             const selHtml =
               on && c.useDca
-                ? `<select data-dca="${sc.id}:${m.ch}" title="DCA for this mic in this scene"><option value="0">—</option>${Array.from({ length: dcaMax }, (_, k) => `<option value="${k + 1}" ${v === k + 1 ? 'selected' : ''}>${k + 1}</option>`).join('')}</select>`
+                ? `<select data-dca="${sc.id}:${m.ch}" title="DCA in this scene. Auto = the mic's own group (${esc(maskNames(m.dca || 0) || 'none')})"><option value="0">Auto</option>${Array.from({ length: dcaMax }, (_, k) => `<option value="${k + 1}" ${v === k + 1 ? 'selected' : ''}>${k + 1}</option>`).join('')}</select>`
                 : '';
             return `<td class="cell ${on ? 'on' : ''} ${selHtml ? 'has-sel' : ''}" data-cell="${sc.id}:${m.ch}">${selHtml}</td>`;
           })
@@ -2421,8 +2721,16 @@
   $('conUseDca').addEventListener('change', (e) => {
     con().useDca = e.target.checked;
     conChanged();
+    renderMicSetup();
     renderSceneGrid();
-    if (e.target.checked) toast('DCA mode: FC Theatre will set the DCA assignments of your actor mics');
+    if (e.target.checked) {
+      toast('Auto-assign DCAs is on: name your DCAs, then tick each mic’s group');
+      if (D.status.connected && !dcaList().some((d) => d.name)) {
+        D.pullDcas = true;
+        fc.consoleQueryDcas(dcaCount());
+        setTimeout(() => (D.pullDcas = false), 2000);
+      }
+    }
   });
 
   async function consoleConnect() {
@@ -2466,6 +2774,7 @@
     con().mics.sort((a, b) => a.ch - b.ch);
     $('conAddCh').value = '';
     conChanged();
+    renderMicSetup();
     renderSceneGrid();
     if (D.status.connected) fc.consoleQuery(chs);
   });
@@ -2561,6 +2870,7 @@
       pushUndo(true);
       c.mics.find((m) => m.ch === Number(t.dataset.micName)).name = t.value;
       conChanged();
+      renderMicSetup();
     }
   });
 
@@ -2578,13 +2888,26 @@
           D.live[ev.ch] = ev.on;
           renderMicsPanel();
         }
+      } else if (ev.type === 'dcaName') {
+        const d = dcaList().find((x) => x.n === ev.dca);
+        if (d && ev.name && (D.pullDcas || !d.name) && d.name !== ev.name) {
+          d.name = ev.name;
+          markDirty();
+          if (!$('consoleModal').hidden) {
+            renderMicSetup();
+            renderSceneGrid();
+          }
+        }
       } else if (ev.type === 'name') {
         const m = con().mics.find((x) => x.ch === ev.ch);
         if (m && ev.name && (D.pullNames || !m.name) && m.name !== ev.name) {
           m.name = ev.name;
           markDirty();
           renderMicsPanel();
-          if (!$('consoleModal').hidden) renderSceneGrid();
+          if (!$('consoleModal').hidden) {
+            renderMicSetup();
+            renderSceneGrid();
+          }
         }
       }
     });
@@ -3025,7 +3348,7 @@
 
     // Waveform
     const c = sel();
-    if (c && c.type === 'audio' && (waveDirty || engine.instancesOf(c.id).length || waveDrag)) {
+    if (c && c.type === 'audio' && (waveDirty || engine.instancesOf(c.id).length || waveDrag || autoDrag != null)) {
       drawWave();
       waveDirty = engine.instancesOf(c.id).length > 0;
       if (document.querySelector('.tab.active')?.dataset.tab === 'eq' && waveDirty === false) drawEq();
@@ -3064,5 +3387,5 @@
   requestAnimationFrame(tick);
 
   // Exposed for testing / debugging
-  window.FCT = { S, engine, D, applyMicScene, midiIn, M, L, applyLayout, addAudioCues, fireCue, go, fadeAll, stopAll, pauseAll, loadShowData, saveShow, undo, startDownload };
+  window.FCT = { S, engine, D, dcaList, applyMicScene, midiIn, M, L, applyLayout, addAudioCues, fireCue, go, fadeAll, stopAll, pauseAll, loadShowData, saveShow, undo, startDownload };
 })();

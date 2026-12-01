@@ -162,7 +162,7 @@
           <div class="wave-col" id="waveCol">
             <div class="wave-wrap" id="waveWrap">
               <canvas id="wave"></canvas>
-              <div class="wave-help">Drag <b class="c-in">IN</b> / <b class="c-out">OUT</b> markers · drag the top handles to set fades · double-click to preview from there</div>
+              <div class="wave-help"><span class="help-normal">Drag <b class="c-in">IN</b> / <b class="c-out">OUT</b> markers · drag the top handles to set fades · double-click to preview from there</span><span class="help-auto">Volume line: click to add a point · drag to move · double-click or right-click a point to remove</span></div>
             </div>
             <div class="wave-fields">
               <label>In <input id="inIn" class="time-in" /></label>
@@ -171,6 +171,9 @@
               <label>Fade out <input id="inFadeOut" type="number" min="0" step="0.1" class="num" />s</label>
               <label class="chk"><input type="checkbox" id="inLoop" /> Loop</label>
               <button class="btn ghost small" id="btnResetTrim">Reset trim</button>
+              <span class="grow"></span>
+              <button class="btn small auto-btn" id="btnAutoMode" title="Draw a volume line: click to add points, drag to move, double-click or right-click to remove">∿ Volume line</button>
+              <button class="btn ghost small" id="btnAutoClear" title="Remove all volume points">Clear line</button>
             </div>
           </div>
 
@@ -467,14 +470,23 @@
       </div>
 
       <div class="con-sec">
-        <div class="dim small-cap">2 · ACTOR MICS <span class="dim" style="letter-spacing:0;font-weight:400">— the channels FC Theatre is allowed to mute and unmute. Band and playback channels stay untouched.</span></div>
+        <div class="dim small-cap">2 · ACTOR MICS &amp; DCA GROUPS <span class="dim" style="letter-spacing:0;font-weight:400">— the channels FC Theatre is allowed to mute and unmute. Band and playback channels stay untouched.</span></div>
         <div class="row con-row">
           <input id="conAddCh" class="mono" placeholder="Channels, e.g. 1-12" style="width:170px" />
           <button class="btn" id="btnConAddCh">Add mics</button>
           <button class="btn ghost" id="btnConNames" title="Copy the channel names from the console">Get names from console</button>
           <span class="grow"></span>
-          <label class="chk" title="Also put each mic on the DCA you choose for each scene"><input type="checkbox" id="conUseDca" /> Assign mics to DCAs per scene</label>
+          <label class="chk" title="When a scene unmutes a mic, put it on its DCA group(s); when it mutes, take it off"><input type="checkbox" id="conUseDca" /> Auto-assign DCAs</label>
         </div>
+        <div class="dca-setup" id="dcaSetup" hidden>
+          <div class="row con-row dca-names" id="dcaNames"></div>
+          <div class="row con-row">
+            <button class="btn ghost small" id="btnDcaPull">Get DCA names from console</button>
+            <button class="btn ghost small" id="btnDcaPush">Send DCA names to console</button>
+            <span class="dim" style="font-size:11px">Tick the DCA group(s) for each mic below. A mic joins them when it’s unmuted and leaves them when it’s muted.</span>
+          </div>
+        </div>
+        <div class="mic-setup-wrap" id="micSetup"></div>
       </div>
 
       <div class="con-sec grow-sec">
