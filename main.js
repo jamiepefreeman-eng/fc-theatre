@@ -217,6 +217,35 @@ ipcMain.handle('app:confirm-close', () => {
   }
 });
 
+// The operating system's current UTC offset in minutes (east positive).
+// Asked from the OS itself because the app's built-in time-zone rules can be older
+// than recent changes (e.g. Manitoba's permanent UTC−5 from Nov 2026).
+ipcMain.handle('clock:os-offset', () =>
+  new Promise((resolve) => {
+    const done = (v) => resolve(Number.isFinite(v) ? v : null);
+    try {
+      if (isWin) {
+        const p = spawn('powershell.exe', ['-NoProfile', '-Command', '[int][System.TimeZoneInfo]::Local.GetUtcOffset([DateTime]::UtcNow).TotalMinutes'], { windowsHide: true });
+        let out = '';
+        p.stdout.on('data', (d) => (out += d));
+        p.on('close', () => done(parseInt(out.trim(), 10)));
+        p.on('error', () => done(null));
+      } else {
+        const p = spawn('date', ['+%z']);
+        let out = '';
+        p.stdout.on('data', (d) => (out += d));
+        p.on('close', () => {
+          const m = out.trim().match(/^([+-])(\d\d)(\d\d)$/);
+          done(m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : null);
+        });
+        p.on('error', () => done(null));
+      }
+    } catch {
+      done(null);
+    }
+  })
+);
+
 ipcMain.handle('app:info', () => ({
   platform: process.platform,
   version: app.getVersion(),

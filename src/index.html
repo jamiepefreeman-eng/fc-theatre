@@ -397,6 +397,20 @@
       <div class="row">
         <label class="chk"><input type="checkbox" id="autoAdvance" /> After GO, move standby to the next cue</label>
       </div>
+      <hr />
+      <div class="row">
+        <label>Clock time zone</label>
+        <select id="clockTz"></select>
+      </div>
+      <div class="row">
+        <label></label>
+        <label class="chk"><input type="checkbox" id="clock12" /> 12-hour (AM/PM)</label>
+        <label class="chk" style="margin-left:14px"><input type="checkbox" id="clockSecs" /> Show seconds</label>
+        <span class="grow"></span>
+        <span class="mono dim" id="clockPreview"></span>
+      </div>
+      <p class="hint">“Computer’s clock” matches the time shown on this computer, including recent rule changes such as Manitoba staying on UTC−5 all year. If the clock still looks wrong, pick a fixed offset. This setting is saved on this computer.</p>
+      <hr />
       <div class="row">
         <label>Layout</label>
         <button class="btn ghost" id="btnResetLayout">Reset panel sizes</button>
@@ -420,6 +434,7 @@
         <div><kbd>⌘/Ctrl</kbd>+<kbd>Z</kbd> Undo</div>
         <div><kbd>⌘/Ctrl</kbd>+<kbd>V</kbd> Paste a YouTube link to import</div>
         <div><b>Layout:</b> drag the bars between panels · double-click a bar to reset it</div>
+        <div><b>EQ graph:</b> drag a point · scroll on it for Q · double-click to reset</div>
       </div>
       <div class="about">
         <img src="../assets/FC_Full_Logo_White.png" alt="Freeman Creative" data-fallback="../assets/fc-emblem.svg" />

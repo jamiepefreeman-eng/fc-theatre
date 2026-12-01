@@ -1055,7 +1055,182 @@
     g.closePath();
     g.fillStyle = on ? 'rgba(207,128,53,.12)' : 'rgba(120,120,120,.08)';
     g.fill();
+
+    // Draggable band points
+    const pts = eqPoints(c.eq, W, H, dpr);
+    for (const p of pts) {
+      const active = eqDrag?.band === p.band || eqHover === p.band;
+      g.beginPath();
+      g.arc(p.x, p.y, (active ? 8 : 6.5) * dpr, 0, Math.PI * 2);
+      g.fillStyle = p.enabled && on ? p.color : '#121212';
+      g.fill();
+      g.lineWidth = 2 * dpr;
+      g.strokeStyle = p.enabled && on ? '#fff' : p.color;
+      g.stroke();
+      g.fillStyle = p.enabled && on ? '#121212' : p.color;
+      g.font = `bold ${8 * dpr}px -apple-system, sans-serif`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(p.short, p.x, p.y + 0.5 * dpr);
+    }
+    // Readout for the point being dragged or hovered
+    const focus = pts.find((p) => p.band === (eqDrag?.band || eqHover));
+    if (focus) {
+      const b = c.eq[focus.band];
+      const parts = [fmtHz(b.freq)];
+      if (focus.hasGain) parts.push(`${b.gain > 0 ? '+' : ''}${Number(b.gain).toFixed(1)} dB`);
+      if (focus.hasQ) parts.push(`Q ${Number(b.q ?? 0.7).toFixed(1)}`);
+      const txt = `${focus.name}  ${parts.join('  ')}`;
+      g.font = `${10 * dpr}px ui-monospace, monospace`;
+      g.textAlign = 'left';
+      g.textBaseline = 'top';
+      const tw = g.measureText(txt).width + 10 * dpr;
+      const tx = clamp(focus.x - tw / 2, 2 * dpr, W - tw - 2 * dpr);
+      const ty = focus.y < H / 2 ? focus.y + 12 * dpr : focus.y - 26 * dpr;
+      g.fillStyle = 'rgba(20,20,20,.92)';
+      g.fillRect(tx, ty, tw, 16 * dpr);
+      g.fillStyle = '#f1f1f1';
+      g.fillText(txt, tx + 5 * dpr, ty + 3 * dpr);
+    }
+    g.textAlign = 'left';
+    g.textBaseline = 'alphabetic';
   }
+
+  // ───── Drag-on-graph EQ ─────
+  const EQ_BANDS = [
+    { band: 'hpf', name: 'Low cut', short: 'LC', color: '#5aa2e0' },
+    { band: 'low', name: 'Low', short: 'L', color: '#4cc27a' },
+    { band: 'mid', name: 'Mid', short: 'M', color: '#e5b33c' },
+    { band: 'high', name: 'High', short: 'H', color: '#e070b8' },
+    { band: 'lpf', name: 'High cut', short: 'HC', color: '#a77de0' },
+  ];
+  let eqDrag = null;
+  let eqHover = null;
+  const eqX = (f, W) => (Math.log(f / 20) / Math.log(1000)) * W;
+  const eqF = (x, W) => 20 * Math.pow(1000, clamp(x / W, 0, 1));
+  const eqY = (db, H, dpr) => H / 2 - (db / 24) * (H / 2 - 4 * dpr);
+  const eqDb = (y, H, dpr) => ((H / 2 - y) / (H / 2 - 4 * dpr)) * 24;
+
+  function eqPoints(eq, W, H, dpr) {
+    return EQ_BANDS.map((d) => {
+      const b = eq[d.band];
+      const isCut = d.band === 'hpf' || d.band === 'lpf';
+      return {
+        ...d,
+        x: eqX(b.freq, W),
+        y: isCut ? eqY(0, H, dpr) : eqY(b.gain, H, dpr),
+        enabled: isCut ? !!b.on : true,
+        hasGain: !isCut,
+        hasQ: d.band === 'mid' || ((d.band === 'low' || d.band === 'high') && b.type === 'peq'),
+      };
+    });
+  }
+
+  function eqHit(e) {
+    const c = sel();
+    const cv = $('eqCurve');
+    if (!c || c.type !== 'audio') return null;
+    const dpr = window.devicePixelRatio || 1;
+    const r = cv.getBoundingClientRect();
+    const px = (e.clientX - r.left) * dpr,
+      py = (e.clientY - r.top) * dpr;
+    let best = null,
+      bd = 14 * dpr;
+    for (const p of eqPoints(c.eq, cv.width, cv.height, dpr)) {
+      const d = Math.hypot(p.x - px, p.y - py);
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  const eqCv = $('eqCurve');
+  eqCv.addEventListener('pointerdown', (e) => {
+    if (document.body.classList.contains('show-mode')) return;
+    const p = eqHit(e);
+    if (!p) return;
+    e.preventDefault();
+    eqCv.setPointerCapture(e.pointerId);
+    pushUndo(true);
+    eqDrag = { band: p.band };
+    eqCv.style.cursor = 'grabbing';
+  });
+  eqCv.addEventListener('pointermove', (e) => {
+    const c = sel();
+    if (!c) return;
+    if (!eqDrag) {
+      const p = eqHit(e);
+      const h = p ? p.band : null;
+      eqCv.style.cursor = p ? 'grab' : 'default';
+      if (h !== eqHover) {
+        eqHover = h;
+        drawEq();
+      }
+      return;
+    }
+    const dpr = window.devicePixelRatio || 1;
+    const r = eqCv.getBoundingClientRect();
+    const px = (e.clientX - r.left) * dpr,
+      py = (e.clientY - r.top) * dpr;
+    const b = c.eq[eqDrag.band];
+    const [lo, hi] = EQR[eqDrag.band];
+    b.freq = clamp(eqF(px, eqCv.width), lo, hi);
+    if (eqDrag.band === 'hpf' || eqDrag.band === 'lpf') b.on = true;
+    else b.gain = Math.round(clamp(eqDb(py, eqCv.height, dpr), -18, 18) * 2) / 2;
+    c.eq.on = true;
+    edited(c);
+    syncEq(c);
+  });
+  const endEqDrag = () => {
+    if (!eqDrag) return;
+    eqDrag = null;
+    eqCv.style.cursor = 'grab';
+    drawEq();
+  };
+  eqCv.addEventListener('pointerup', endEqDrag);
+  eqCv.addEventListener('pointercancel', endEqDrag);
+  eqCv.addEventListener('pointerleave', () => {
+    if (!eqDrag && eqHover) {
+      eqHover = null;
+      drawEq();
+    }
+  });
+  // Scroll over a point to change its Q (bandwidth)
+  eqCv.addEventListener(
+    'wheel',
+    (e) => {
+      const c = sel();
+      const p = eqHit(e);
+      if (!c || !p) return;
+      e.preventDefault();
+      const b = c.eq[p.band];
+      if (!p.hasQ) {
+        if (p.band === 'low' || p.band === 'high') toast('Switch this band to PEQ to change its Q');
+        return;
+      }
+      pushUndo();
+      const q = (b.q ?? 0.7) * Math.pow(1.1, e.deltaY < 0 ? 1 : -1);
+      b.q = Math.round(clamp(q, 0.3, 8) * 10) / 10;
+      c.eq.on = true;
+      edited(c);
+      syncEq(c);
+    },
+    { passive: false }
+  );
+  // Double-click a point: reset its gain (or turn a cut filter on/off)
+  eqCv.addEventListener('dblclick', (e) => {
+    const c = sel();
+    const p = eqHit(e);
+    if (!c || !p) return;
+    pushUndo(true);
+    const b = c.eq[p.band];
+    if (p.band === 'hpf' || p.band === 'lpf') b.on = !b.on;
+    else b.gain = 0;
+    edited(c);
+    syncEq(c);
+  });
 
   // ───────────────────────── Waveform editor ─────────────────────────
   const wave = $('wave');
@@ -1470,6 +1645,7 @@
     $('defFadeIn').value = s.defFadeIn;
     $('defFadeOut').value = s.defFadeOut;
     $('autoAdvance').checked = s.autoAdvance !== false;
+    fillClockSettings();
     await listOutputs();
     openModal('settingsModal');
   });
@@ -1961,6 +2137,112 @@
   }
 
 
+
+
+  // ───────────────────────── Clock settings (saved on this computer) ─────────────────────────
+  const CLK = (() => {
+    try {
+      return { tz: '', h12: false, secs: true, ...JSON.parse(localStorage.getItem('fc-clock') || '{}') };
+    } catch {
+      return { tz: '', h12: false, secs: true };
+    }
+  })();
+  let clockFmt = null;
+  let osOffsetMin = null; // from the operating system, refreshed regularly
+  const fixedOffset = (tz) => {
+    const m = /^UTC([+-])(\d{1,2})(?::(\d\d))?$/.exec(tz || '');
+    return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] || 0)) : null;
+  };
+  // Offset to apply by hand (format the shifted time as UTC), or null to let the named zone do it
+  function manualOffset() {
+    if (!CLK.tz) return osOffsetMin;
+    return fixedOffset(CLK.tz);
+  }
+  function makeClockFmt() {
+    const opts = { hour: '2-digit', minute: '2-digit', hour12: !!CLK.h12 };
+    if (CLK.secs) opts.second = '2-digit';
+    if (manualOffset() != null) opts.timeZone = 'UTC';
+    else if (CLK.tz) opts.timeZone = CLK.tz;
+    try {
+      clockFmt = new Intl.DateTimeFormat(CLK.h12 ? 'en-US' : 'en-GB', opts);
+    } catch {
+      CLK.tz = '';
+      delete opts.timeZone;
+      clockFmt = new Intl.DateTimeFormat(CLK.h12 ? 'en-US' : 'en-GB', opts);
+    }
+  }
+  function clockText(d) {
+    if (!clockFmt) makeClockFmt();
+    const off = manualOffset();
+    return clockFmt.format(off != null ? new Date(d.getTime() + off * 60000) : d);
+  }
+  const fmtOffset = (min) => `UTC${min < 0 ? '−' : '+'}${Math.floor(Math.abs(min) / 60)}${Math.abs(min) % 60 ? ':' + String(Math.abs(min) % 60).padStart(2, '0') : ''}`;
+  async function refreshOsOffset() {
+    if (!fc.isDesktop || !fc.osUtcOffset) return;
+    try {
+      const v = await fc.osUtcOffset();
+      if (v != null && v !== osOffsetMin) {
+        osOffsetMin = v;
+        makeClockFmt();
+        const first = $('clockTz').options[0];
+        if (first) first.text = `Computer’s clock (${fmtOffset(v)}) — recommended`;
+      }
+    } catch {}
+  }
+  refreshOsOffset();
+  setInterval(refreshOsOffset, 5 * 60 * 1000);
+  const systemTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'Unknown';
+
+  function fillClockSettings() {
+    const sel = $('clockTz');
+    if (!sel.options.length) {
+      let zones = [];
+      try {
+        zones = Intl.supportedValuesOf('timeZone');
+      } catch {
+        zones = ['America/Winnipeg', 'America/Regina', 'America/Toronto', 'America/Edmonton', 'America/Vancouver', 'America/Halifax', 'America/St_Johns', 'America/Chicago', 'America/New_York', 'America/Denver', 'America/Los_Angeles', 'Europe/London', 'UTC'];
+      }
+      const now = new Date();
+      const label = (z) => {
+        try {
+          const off = new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'shortOffset' }).formatToParts(now).find((p) => p.type === 'timeZoneName')?.value || '';
+          return `${z.replace(/_/g, ' ')}  (${off})`;
+        } catch {
+          return z;
+        }
+      };
+      const fixed = [];
+      for (let h = -12; h <= 14; h++) fixed.push(`UTC${h < 0 ? '-' : '+'}${Math.abs(h)}`);
+      fixed.push('UTC+5:30', 'UTC-3:30', 'UTC+9:30');
+      const first = osOffsetMin != null ? `Computer’s clock (${fmtOffset(osOffsetMin)}) — recommended` : `Computer’s time zone — ${esc(systemTz())}`;
+      sel.innerHTML =
+        `<option value="">${first}</option>` +
+        `<optgroup label="Fixed offset">${fixed.map((z) => `<option value="${z}">${z.replace('-', '−')}</option>`).join('')}</optgroup>` +
+        `<optgroup label="Time zone by name">${zones.map((z) => `<option value="${esc(z)}">${esc(label(z))}</option>`).join('')}</optgroup>`;
+    }
+    sel.value = CLK.tz || '';
+    $('clock12').checked = !!CLK.h12;
+    $('clockSecs').checked = !!CLK.secs;
+    $('clockPreview').textContent = clockText(new Date());
+  }
+  function saveClock() {
+    localStorage.setItem('fc-clock', JSON.stringify(CLK));
+    makeClockFmt();
+    $('clockPreview').textContent = clockText(new Date());
+    $('clock').textContent = clockText(new Date());
+  }
+  $('clockTz').addEventListener('change', (e) => {
+    CLK.tz = e.target.value;
+    saveClock();
+  });
+  $('clock12').addEventListener('change', (e) => {
+    CLK.h12 = e.target.checked;
+    saveClock();
+  });
+  $('clockSecs').addEventListener('change', (e) => {
+    CLK.secs = e.target.checked;
+    saveClock();
+  });
 
   // ───────────────────────── Sound console & mic scenes ─────────────────────────
   const D = { status: { connected: false }, live: {}, current: null, found: [] };
@@ -2715,7 +2997,7 @@
 
     // Clock
     const d = new Date();
-    $('clock').textContent = d.toTimeString().slice(0, 8);
+    $('clock').textContent = clockText(d);
 
     // Active cards
     const playingCues = new Map();

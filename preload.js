@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('fc', {
   isDesktop: true,
   info: () => ipcRenderer.invoke('app:info'),
+  osUtcOffset: () => ipcRenderer.invoke('clock:os-offset'),
 
   // Files
   importAudioDialog: () => ipcRenderer.invoke('dialog:import-audio'),
