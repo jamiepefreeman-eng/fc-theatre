@@ -52,7 +52,7 @@ jobs:
         with:
           name: installer-${{ runner.os }}
           path: |
-            dist/*.dmg
+            dist/*.pkg
             dist/*-setup.exe
           if-no-files-found: error
 
@@ -82,7 +82,7 @@ jobs:
           files: out/*
           body: |
             Download the installer for your computer below (under "Assets"):
-            * Mac: the file ending in **-mac.dmg** (Apple Silicon and Intel)
+            * Mac: the file ending in **-mac.pkg** (Apple Silicon and Intel)
             * Windows: the file ending in **-setup.exe**
 
             First-time opening steps are in INSTALL.md in the project.

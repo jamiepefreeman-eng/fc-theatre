@@ -1,7 +1,7 @@
 {
   "name": "fc-theatre",
   "productName": "FC Theatre",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "description": "Live theatre sound cue playback by Freeman Creative",
   "author": "Freeman Creative",
   "license": "UNLICENSED",
@@ -45,7 +45,7 @@
       "artifactName": "FC-Theatre-${version}-mac.${ext}",
       "target": [
         {
-          "target": "dmg",
+          "target": "pkg",
           "arch": [
             "universal"
           ]
@@ -76,8 +76,10 @@
       "shortcutName": "FC Theatre",
       "artifactName": "FC-Theatre-${version}-setup.${ext}"
     },
-    "dmg": {
-      "title": "FC Theatre ${version}",
+    "pkg": {
+      "installLocation": "/Applications",
+      "isRelocatable": false,
+      "identity": null,
       "artifactName": "FC-Theatre-${version}-mac.${ext}"
     }
   }

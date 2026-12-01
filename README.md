@@ -62,7 +62,7 @@ To change one, replace the file and keep the same name.
 
 ## Install
 
-See **[INSTALL.md](INSTALL.md)**. Download the `.dmg` (Mac) or `-setup.exe` (Windows)
+See **[INSTALL.md](INSTALL.md)**. Download the `.pkg` (Mac) or `-setup.exe` (Windows)
 from **Releases**, then run it. You don't need any other software.
 
 ## How the installers get built
