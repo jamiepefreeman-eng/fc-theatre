@@ -52,10 +52,28 @@ function createWindow() {
   });
 
   // Open external links in the browser, never inside the app
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  win.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    // the app's own sound effects window: a blank page the main window fills in
+    if (frameName === 'fc-sfx' && (url === '' || url === 'about:blank')) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          title: 'Sound Effects — FC Theatre',
+          backgroundColor: '#171717',
+          minWidth: 420,
+          minHeight: 300,
+          autoHideMenuBar: true,
+          icon: path.join(__dirname, 'assets', 'icon.png'),
+          // same settings as the main window, so it stays in the same process and the
+          // main window can move the pads panel into it directly
+        },
+      };
+    }
     shell.openExternal(url);
     return { action: 'deny' };
   });
+  // the pads window goes when the main window does
+  win.on('closed', () => BrowserWindow.getAllWindows().forEach((w) => w !== win && !w.isDestroyed() && w.close()));
 }
 
 function buildMenu() {

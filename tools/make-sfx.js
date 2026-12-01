@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const VERSION = 4; // bump to force a rebuild when sounds change
+const VERSION = 5; // bump to force a rebuild when sounds change
 const OUT = path.join(__dirname, '..', 'assets', 'sfx');
 const SR = 44100;
 const TAU = Math.PI * 2;
@@ -724,23 +724,60 @@ def('ding-correct', 'Correct answer ding', 'Comedy', {}, () => {
 def('boing', 'Boing (spring)', 'Comedy', {}, () => normalize(shape(osc(1.2, (t) => 180 + 120 * Math.exp(-t / 0.4) * Math.sin(TAU * 14 * t)), expDecay(0.35))));
 def('slide-up', 'Slide whistle up', 'Comedy', {}, () => normalize(shape(osc(0.9, (t) => 500 * Math.pow(4, t / 0.9) * (1 + 0.01 * Math.sin(TAU * 7 * t))), pts([[0, 0], [0.05, 1], [0.85, 1], [0.9, 0]]))));
 def('slide-down', 'Slide whistle down', 'Comedy', {}, () => normalize(shape(osc(0.9, (t) => 2000 * Math.pow(0.25, t / 0.9) * (1 + 0.01 * Math.sin(TAU * 7 * t))), pts([[0, 0], [0.05, 1], [0.85, 1], [0.9, 0]]))));
-def('applause', 'Applause', 'Comedy', { loop: true }, () => {
-  const sec = 9;
-  const x = buf(sec + 1);
-  for (let k = 0; k < sec * 90; k++) {
-    const clap = shape(bp(white(0.03), rr(900, 2600), rr(1.2, 3)), expDecay(rr(0.004, 0.012)));
-    mixInto(x, clap, rnd() * sec, rr(0.3, 1));
+// A crowd of individual clappers. Each person keeps their own steady tempo (3–6 claps a
+// second, drifting slightly) and has their own hand sound (cupped = low and hollow, flat =
+// bright and sharp); people nearby are louder and brighter, people far away duller.
+function clapCrowd(sec, people, { hall = 1.4, wet = 0.3, near = 1 } = {}) {
+  const L = sec + 0.6;
+  const closeBus = buf(L);
+  const farBus = buf(L);
+  for (let c = 0; c < people; c++) {
+    const dist = Math.pow(rnd(), 0.7 / near); // 0 = right beside you
+    const rate = rr(3.2, 5.8);
+    const cupped = rnd();
+    const f1 = 500 + 1600 * (1 - cupped) + rr(-150, 150);
+    const q1 = 1.2 + 2.5 * cupped;
+    const variants = [0, 1, 2, 3].map(() => {
+      const d = rr(0.004, 0.011) * (1 + cupped * 0.6);
+      const exc = shape(white(0.07), (t) => (t < 0.0006 ? t / 0.0006 : Math.exp(-(t - 0.0006) / d)));
+      return add(scale(bp(exc, f1 * rr(0.92, 1.08), q1), 1.6), scale(bp(exc, f1 * rr(2, 2.8), 1.5), 0.55 * (1 - cupped)), scale(hp(exc, 2500), 0.35 * (1 - cupped)));
+    });
+    const g = 0.12 + 1.3 * Math.pow(1 - dist, 3);
+    let t = rr(0, 0.4);
+    let period = 1 / rate;
+    while (t < L) {
+      mixInto(dist < 0.35 ? closeBus : farBus, variants[Math.floor(rnd() * 4)], t, g * rr(0.65, 1));
+      period = Math.min(1 / 2.8, Math.max(1 / 6.5, period * rr(0.97, 1.03)));
+      t += period * rr(0.9, 1.1);
+    }
   }
-  return loudness(makeLoop(reverb(x, { decay: 0.9, wet: 0.2, tail: false }), 1), -20);
+  const far = lp(farBus, 3500);
+  return reverb(add(closeBus, scale(far, 1.1)), { decay: hall, wet, damp: 4500, pre: 0.02, tail: false });
+}
+def('applause', 'Applause', 'Comedy', { loop: true }, () => loudness(makeLoop(clapCrowd(10, 45, { hall: 1.3, wet: 0.32 }), 1), -20));
+def('applause-big', 'Applause (big audience)', 'Comedy', { loop: true }, () => loudness(makeLoop(clapCrowd(10, 160, { hall: 2, wet: 0.4, near: 0.6 }), 1), -19));
+def('applause-small', 'Polite applause (short)', 'Comedy', {}, () => {
+  const x = clapCrowd(4.5, 25, { hall: 1.1, wet: 0.3 });
+  return normalize(shape(x, pts([[0, 0], [0.25, 1], [2.6, 0.9], [4.3, 0], [5.1, 0]])));
 });
-def('cheer', 'Small crowd cheer', 'Comedy', {}, () => {
-  // applause plus a swell of breathy "voices" (formant-filtered noise)
-  const sec = 5;
-  const x = buf(sec);
-  for (let k = 0; k < sec * 70; k++) mixInto(x, shape(bp(white(0.03), rr(900, 2600), 2), expDecay(rr(0.004, 0.01))), rnd() * sec, rr(0.3, 1));
-  const voice = add(...[700, 1150, 2400].map((f, i) => scale(bp(white(sec), f, 5), [1, 0.7, 0.3][i])));
-  mixInto(x, shape(voice, (t) => 1.6 * (0.5 + 0.5 * Math.sin(TAU * 1.5 * t))), 0);
-  return normalize(shape(reverb(x, { decay: 1, wet: 0.25, tail: false }), pts([[0, 0], [0.4, 1], [3.5, 0.9], [5, 0]])));
+def('cheer', 'Crowd cheer and applause', 'Comedy', {}, () => {
+  const sec = 6;
+  const x = clapCrowd(sec, 90, { hall: 1.6, wet: 0.35 });
+  // voices: many "hey!/woo!" shouts as short formant-filtered bursts at different pitches
+  const v = buf(sec + 0.6);
+  for (let k = 0; k < 140; k++) {
+    const t0 = rr(0, sec - 0.8);
+    const d = rr(0.25, 0.7);
+    const f0 = rr(160, 420);
+    const vowel = [[700, 1200], [400, 2000], [300, 900]][Math.floor(rnd() * 3)];
+    const src = add(osc(d, (t) => f0 * (1 + 0.15 * Math.sin((Math.PI * t) / d))), scale(white(d), 0.25));
+    const y = add(scale(bp(src, vowel[0], 5), 1), scale(bp(src, vowel[1], 7), 0.6));
+    mixInto(v, shape(y, (t) => Math.sin((Math.PI * t) / d)), t0, rr(0.1, 0.4) * (rnd() < 0.15 ? 2 : 1));
+  }
+  // a couple of whistles
+  for (const t0 of [0.6, 2.3]) mixInto(v, shape(osc(0.7, (t) => 2300 + 700 * Math.sin(Math.min(1, t / 0.25) * Math.PI)), (t) => Math.sin((Math.PI * t) / 0.7)), t0, 0.12);
+  const vv = reverb(lp(v, 4000), { decay: 1.6, wet: 0.45, tail: false });
+  return normalize(shape(add(x, scale(vv, 0.8)), pts([[0, 0], [0.4, 1], [4.2, 0.95], [6.3, 0], [7, 0]])));
 });
 
 // ── Magic & mood ──

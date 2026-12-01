@@ -86,6 +86,10 @@
           <button class="btn ghost" id="btnRenumber" title="Renumber all cues 1, 2, 3…">Renumber</button>
           <button class="btn ghost" id="btnUndo" title="Undo (Ctrl/⌘+Z)">↶ Undo</button>
           <span class="grow"></span>
+          <div class="view-tabs" id="viewTabs" hidden>
+            <button data-view="cues" class="on">Cue list</button>
+            <button data-view="sfx">Sound effects</button>
+          </div>
           <label class="switch" title="Show Mode locks editing and enlarges the cue list for the performance">
             <input type="checkbox" id="showMode" />
             <span class="switch-track"></span>
@@ -118,6 +122,7 @@
           </div>
           <div class="drop-overlay" id="dropOverlay">Drop audio files to add cues</div>
         </div>
+        <div class="sfx-page-slot" id="sfxPageSlot" hidden></div>
       </section>
 
       <div class="split split-v" data-split="right" title="Drag to resize · double-click to reset"></div>
@@ -157,8 +162,12 @@
             <span class="grow"></span>
             <button class="row-btn" id="sfxAdd" title="Add your own sound effects (or drop audio files here)">＋ Add</button>
             <button class="row-btn" id="sfxStop" title="Stop every sound effect that's playing">■</button>
+            <button class="row-btn" id="sfxPageBtn" title="Show sound effects as a full page (in place of the cue list)">⤢</button>
+            <button class="row-btn" id="sfxPopBtn" title="Open sound effects in their own window (e.g. on a second screen)">⧉</button>
+            <button class="row-btn" id="sfxDockBtn" title="Put sound effects back in the sidebar" hidden>⇲ Dock</button>
             <button class="row-btn" id="sfxMenuBtn" title="More">⋯</button>
           </div>
+          <div class="sfx-chips" id="sfxChips"></div>
           <div class="sfx-bar">
             <input id="sfxSearch" type="search" placeholder="Search sound effects…" />
             <select id="sfxCat" title="Category"></select>

@@ -3545,6 +3545,8 @@
     'Magic & Mood': '#7a6fd6',
     'My Sounds': '#CF8035',
   };
+  const SX = {};
+  ['sfxPanel', 'sfxGrid', 'sfxCat', 'sfxChips', 'sfxSearch', 'sfxAdd', 'sfxStop', 'sfxMenuBtn', 'sfxPageBtn', 'sfxPopBtn', 'sfxDockBtn'].forEach((id) => (SX[id] = $(id)));
   const padById = (id) => P.pads.find((p) => p.id === id);
   const padColor = (p) => p.color || PAD_CAT_COLORS[p.category] || '#888';
   const PAD_KEEP = ['id', 'builtin', 'builtinFile', 'name', 'category', 'file', 'fileName', 'color', 'notes', 'inPoint', 'outPoint', 'volume', 'pan', 'fadeIn', 'fadeOut', 'loop', 'eq', 'automation', 'retrigger', 'hotkey', 'midi', 'duration'];
@@ -3689,8 +3691,9 @@
   function renderPadCats() {
     const cats = padCats();
     if (P.cat && P.cat !== '*' && !cats.includes(P.cat)) P.cat = '*';
-    $('sfxCat').innerHTML = `<option value="*">All (${P.pads.length})</option>` + cats.map((c) => `<option value="${esc(c)}">${esc(c)} (${P.pads.filter((p) => p.category === c).length})</option>`).join('');
-    $('sfxCat').value = P.cat || '*';
+    SX.sfxCat.innerHTML = `<option value="*">All (${P.pads.length})</option>` + cats.map((c) => `<option value="${esc(c)}">${esc(c)} (${P.pads.filter((p) => p.category === c).length})</option>`).join('');
+    SX.sfxCat.value = P.cat || '*';
+    SX.sfxChips.innerHTML = [['*', 'All'], ...cats.map((c) => [c, c])].map(([v, l]) => `<button class="chip${(P.cat || '*') === v ? ' on' : ''}" data-cat="${esc(v)}" style="--pc:${v === '*' ? 'var(--orange)' : PAD_CAT_COLORS[v] || '#888'}">${esc(l)}</button>`).join('');
     $('padCats').innerHTML = cats.map((c) => `<option value="${esc(c)}"></option>`).join('');
   }
   function padHtml(p) {
@@ -3701,19 +3704,19 @@
   function renderPads() {
     if (!P.ready) return;
     const list = P.pads.filter(padMatches);
-    $('sfxGrid').innerHTML = list.length
+    SX.sfxGrid.innerHTML = list.length
       ? list.map(padHtml).join('')
       : `<div class="active-empty small">${P.pads.length ? 'No sound effects match.' : 'No sound effects yet — click ＋ Add.'}</div>`;
     renderPadStates();
   }
   function renderPad(p) {
-    const el = $('sfxGrid').querySelector(`[data-pad="${p.id}"]`);
+    const el = SX.sfxGrid.querySelector(`[data-pad="${p.id}"]`);
     if (!el) return;
     el.outerHTML = padHtml(p);
     renderPadStates();
   }
   function renderPadStates() {
-    $('sfxGrid')
+    SX.sfxGrid
       .querySelectorAll('.pad')
       .forEach((el) => el.classList.toggle('playing', engine.instancesOf(el.dataset.pad).length > 0));
   }
@@ -3724,7 +3727,7 @@
     S.selectedPad = p.id;
     S.padSelFor = S.selectedId;
     body.querySelectorAll('tr').forEach((r) => (r.className = rowClass(cueById(r.dataset.id))));
-    $('sfxGrid')
+    SX.sfxGrid
       .querySelectorAll('.pad')
       .forEach((el) => el.classList.toggle('selected', el.dataset.pad === p.id));
     if (!engine.getBuffer(bufKey(p))) loadPad(p).then(() => sel() === p && renderInspector());
@@ -3846,15 +3849,16 @@
     if (padMenu) padMenu.remove();
     padMenu = null;
   }
-  function openMenu(x, y, items) {
+  function openMenu(x, y, items, view = window) {
     closePadMenu();
-    padMenu = document.createElement('div');
+    const doc = view.document;
+    padMenu = doc.createElement('div');
     padMenu.className = 'ctx-menu';
     padMenu.innerHTML = items.map((it, i) => (it === '-' ? '<hr>' : `<button data-i="${i}"${it.danger ? ' class="danger"' : ''}>${esc(it.label)}</button>`)).join('');
-    document.body.appendChild(padMenu);
+    doc.body.appendChild(padMenu);
     const r = padMenu.getBoundingClientRect();
-    padMenu.style.left = Math.min(x, window.innerWidth - r.width - 6) + 'px';
-    padMenu.style.top = Math.min(y, window.innerHeight - r.height - 6) + 'px';
+    padMenu.style.left = Math.max(4, Math.min(x, view.innerWidth - r.width - 6)) + 'px';
+    padMenu.style.top = Math.max(4, Math.min(y, view.innerHeight - r.height - 6)) + 'px';
     padMenu.addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b) return;
@@ -3868,7 +3872,7 @@
   });
   window.addEventListener('blur', closePadMenu);
 
-  function padMenuFor(p, x, y) {
+  function padMenuFor(p, x, y, view) {
     openMenu(x, y, [
       { label: engine.instancesOf(p.id).length ? '■ Stop' : '▶ Play', run: () => (engine.instancesOf(p.id).length ? engine.stopCue(p.id, 0.05) : firePad(p)) },
       { label: '✎ Edit (EQ, trim, fades, volume)', run: () => selectPad(p) },
@@ -3877,11 +3881,11 @@
       { label: '⧉ Duplicate', run: () => duplicatePad(p) },
       { label: '↺ Reset EQ, trim and levels', run: () => resetPad(p) },
       { label: p.builtin ? '🗑 Remove (can be restored)' : '🗑 Remove', danger: true, run: () => removePad(p) },
-    ]);
+    ], view);
   }
 
   // ── grid events ──
-  const grid = $('sfxGrid');
+  const grid = SX.sfxGrid;
   grid.addEventListener('click', (e) => {
     const el = e.target.closest('.pad');
     if (!el) return;
@@ -3893,7 +3897,7 @@
     const el = e.target.closest('.pad');
     if (!el) return;
     e.preventDefault();
-    padMenuFor(padById(el.dataset.pad), e.clientX, e.clientY);
+    padMenuFor(padById(el.dataset.pad), e.clientX, e.clientY, e.view);
   });
   grid.addEventListener('dragstart', (e) => {
     const el = e.target.closest('.pad');
@@ -3942,23 +3946,24 @@
     if (p) padToCue(p, idx);
   });
 
-  $('sfxSearch').addEventListener('input', (e) => {
+  SX.sfxSearch.addEventListener('input', (e) => {
     P.q = e.target.value.trim();
     renderPads();
   });
-  $('sfxCat').addEventListener('change', (e) => {
+  SX.sfxCat.addEventListener('change', (e) => {
     P.cat = e.target.value;
+    renderPadCats();
     renderPads();
   });
-  $('sfxAdd').addEventListener('click', async () => {
+  SX.sfxAdd.addEventListener('click', async () => {
     if (!fc.isDesktop) return toast('Adding sound effects needs the desktop app', true);
     addPadFiles(await fc.importAudioDialog());
   });
-  $('sfxStop').addEventListener('click', () => P.pads.forEach((p) => engine.instancesOf(p.id).length && engine.stopCue(p.id, 0.3)));
-  $('sfxMenuBtn').addEventListener('click', (e) => {
+  SX.sfxStop.addEventListener('click', () => P.pads.forEach((p) => engine.instancesOf(p.id).length && engine.stopCue(p.id, 0.3)));
+  SX.sfxMenuBtn.addEventListener('click', (e) => {
     const r = e.target.getBoundingClientRect();
     openMenu(r.left - 150, r.bottom + 4, [
-      { label: '＋ Add sound effects…', run: () => $('sfxAdd').click() },
+      { label: '＋ Add sound effects…', run: () => SX.sfxAdd.click() },
       { label: '📁 Open sound effects folder', run: () => fc.isDesktop && fc.sfxOpenFolder() },
       {
         label: '↺ Restore built-in sounds',
@@ -3969,7 +3974,7 @@
           initPads().then(() => toast(n ? `Restored ${n} built-in sound${n === 1 ? '' : 's'}` : 'All built-in sounds are already there'));
         },
       },
-    ]);
+    ], e.view);
   });
 
   // inspector head buttons
@@ -4004,6 +4009,143 @@
     });
   }
   engine.on('change', renderPadStates);
+
+
+  // ── where the panel lives: the sidebar, a full page in place of the cue list, or its own window ──
+  // One panel element is moved between the three, so everything keeps working wherever it is.
+  const sfxHome = SX.sfxPanel.parentNode;
+  const sfxHomeNext = SX.sfxPanel.nextSibling;
+  const sfxSplit = document.querySelector('[data-split="sfx"]');
+  const loadWinBox = () => {
+    try {
+      return JSON.parse(localStorage.getItem('fc-sfx-win') || 'null');
+    } catch {
+      return null;
+    }
+  };
+  function saveWinBox() {
+    const w = P.win;
+    if (!w || w.closed) return;
+    try {
+      localStorage.setItem('fc-sfx-win', JSON.stringify({ x: w.screenX, y: w.screenY, w: w.outerWidth, h: w.outerHeight }));
+    } catch {}
+  }
+
+  function setSfxMode(mode, { quiet = false } = {}) {
+    if (mode === 'window' && !openSfxWindow()) {
+      toast('Couldn’t open a separate window — showing sound effects as a page instead', true);
+      mode = 'page';
+    }
+    if (mode !== 'window' && P.win && !P.win.closed) {
+      const w = P.win;
+      P.win = null;
+      saveWinBox();
+      sfxHome.insertBefore(SX.sfxPanel, sfxHomeNext); // bring the panel back before closing
+      w.close();
+    }
+    P.mode = mode;
+    try {
+      localStorage.setItem('fc-sfx-mode', mode);
+    } catch {}
+    closePadMenu();
+    const left = document.querySelector('.left');
+    if (mode === 'page') $('sfxPageSlot').appendChild(SX.sfxPanel);
+    else if (mode === 'dock') sfxHome.insertBefore(SX.sfxPanel, sfxHomeNext);
+    sfxSplit.hidden = mode !== 'dock';
+    $('viewTabs').hidden = mode !== 'page';
+    SX.sfxPanel.classList.toggle('big', mode !== 'dock');
+    SX.sfxDockBtn.hidden = mode === 'dock';
+    SX.sfxPageBtn.hidden = mode === 'page';
+    SX.sfxPopBtn.hidden = mode === 'window';
+    setView(mode === 'page' && !quiet ? 'sfx' : 'cues');
+    left.classList.toggle('sfx-page-mode', mode === 'page');
+    applyLayout();
+  }
+  // Page mode: tabs above the cue list switch between Cues and Sound effects
+  function setView(v) {
+    const pageMode = P.mode === 'page';
+    const showSfx = pageMode && v === 'sfx';
+    $('cuelistWrap').hidden = showSfx;
+    $('sfxPageSlot').hidden = !showSfx;
+    document.querySelectorAll('#viewTabs [data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === (showSfx ? 'sfx' : 'cues')));
+    if (showSfx) SX.sfxSearch.focus({ preventScroll: true });
+  }
+  document.querySelectorAll('#viewTabs [data-view]').forEach((b) => {
+    b.addEventListener('click', () => setView(b.dataset.view));
+    // dragging a pad over the "Cue list" tab flips to the cue list so it can be dropped there
+    b.addEventListener('dragenter', (e) => {
+      if (isPadDrag(e) && b.dataset.view === 'cues') setView('cues');
+    });
+  });
+
+  function openSfxWindow() {
+    if (P.win && !P.win.closed) {
+      P.win.focus();
+      return true;
+    }
+    const box = loadWinBox() || { w: 980, h: 640, x: window.screenX + 80, y: window.screenY + 80 };
+    let w;
+    try {
+      w = window.open('', 'fc-sfx', `popup=yes,width=${box.w},height=${box.h},left=${box.x},top=${box.y}`);
+      if (!w || !w.document) return false;
+    } catch {
+      return false;
+    }
+    const d = w.document;
+    d.open();
+    d.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Sound Effects — FC Theatre</title>
+      <link rel="stylesheet" href="${new URL('styles.css', location.href).href}"></head>
+      <body class="sfx-window${document.body.classList.contains('mac') ? ' mac' : ''}"></body></html>`);
+    d.close();
+    d.body.appendChild(SX.sfxPanel);
+    P.win = w;
+    // keys pressed in the pad window work like they do in the main window (GO, hotkeys, Esc…)
+    d.addEventListener(
+      'keydown',
+      (e) => {
+        if (isTyping(e.target)) return;
+        const ev = new KeyboardEvent('keydown', { key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey, repeat: e.repeat, bubbles: true, cancelable: true });
+        document.dispatchEvent(ev);
+        if (ev.defaultPrevented) e.preventDefault();
+      },
+      true
+    );
+    d.addEventListener('mousedown', (e) => {
+      if (padMenu && !padMenu.contains(e.target)) closePadMenu();
+    });
+    w.addEventListener('blur', closePadMenu);
+    w.addEventListener('resize', saveWinBox);
+    // closing the window puts the pads back in the sidebar
+    w.addEventListener('pagehide', () => {
+      if (P.win !== w) return;
+      saveWinBox();
+      P.win = null;
+      sfxHome.insertBefore(SX.sfxPanel, sfxHomeNext);
+      setTimeout(() => setSfxMode('dock'), 0);
+    });
+    return true;
+  }
+  // belt and braces: if the window vanished without telling us, dock the pads again
+  setInterval(() => {
+    if (P.mode !== 'window') return;
+    if (!P.win || P.win.closed) {
+      P.win = null;
+      setSfxMode('dock');
+    } else saveWinBox();
+  }, 700);
+  window.addEventListener('beforeunload', () => P.win && !P.win.closed && P.win.close());
+
+  SX.sfxPageBtn.addEventListener('click', () => setSfxMode('page'));
+  SX.sfxPopBtn.addEventListener('click', () => setSfxMode('window'));
+  SX.sfxDockBtn.addEventListener('click', () => setSfxMode('dock'));
+  SX.sfxChips.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cat]');
+    if (!b) return;
+    P.cat = b.dataset.cat;
+    SX.sfxCat.value = P.cat;
+    renderPadCats();
+    renderPads();
+  });
 
   // ───────────────────────── Resizable layout ─────────────────────────
   const LAYOUT_DEFAULTS = { right: 330, insp: 330, ctl: 500, dl: 170, sfx: 300, cols: {} };
@@ -4212,7 +4354,11 @@
   requestAnimationFrame(tick);
 
   initPads();
+  {
+    const m = localStorage.getItem('fc-sfx-mode');
+    setSfxMode(['page', 'window'].includes(m) ? m : 'dock', { quiet: true });
+  }
 
   // Exposed for testing / debugging
-  window.FCT = { S, P, padById, firePad, padToCue, cueToPad, selectPad, addPadFiles, removePad, engine, D, dcaList, applyMicScene, getScene, swapMic, captureLevels, con, dbToFader, faderToDb, toast, markDirty, openModal, closeModals, micSceneName, esc, fmtHz, fc, applyMicScene, midiIn, M, L, applyLayout, addAudioCues, fireCue, go, fadeAll, stopAll, pauseAll, loadShowData, saveShow, undo, startDownload };
+  window.FCT = { S, P, setSfxMode, setView, padById, firePad, padToCue, cueToPad, selectPad, addPadFiles, removePad, engine, D, dcaList, applyMicScene, getScene, swapMic, captureLevels, con, dbToFader, faderToDb, toast, markDirty, openModal, closeModals, micSceneName, esc, fmtHz, fc, applyMicScene, midiIn, M, L, applyLayout, addAudioCues, fireCue, go, fadeAll, stopAll, pauseAll, loadShowData, saveShow, undo, startDownload };
 })();
