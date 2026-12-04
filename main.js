@@ -1,13 +1,14 @@
 // FC Theatre — Electron main process
 // Freeman Creative · 2026
 
-const { app, BrowserWindow, ipcMain, dialog, shell, net, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, net, Menu, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { spawn } = require('child_process');
 const { RemoteServer } = require('./remote-server');
 const { ConsoleLink } = require('./console');
+const { Spotify } = require('./spotify');
 
 const isMac = process.platform === 'darwin';
 const isWin = process.platform === 'win32';
@@ -635,6 +636,28 @@ const desk = new ConsoleLink({
     if (win && !win.isDestroyed()) win.webContents.send('console:event', ev);
   },
 });
+// ───────────────────────── Spotify remote ─────────────────────────
+let spotify = null;
+const sp = () =>
+  spotify ||
+  (spotify = new Spotify({
+    file: path.join(app.getPath('userData'), 'spotify.json'),
+    safeStorage,
+    openExternal: (u) => shell.openExternal(u),
+    onEvent: (ev) => win && !win.isDestroyed() && win.webContents.send('spotify:event', ev),
+  }));
+ipcMain.handle('spotify:status', () => sp().status());
+ipcMain.handle('spotify:set-client', (_e, id) => sp().setClientId(id));
+ipcMain.handle('spotify:connect', async () => {
+  try {
+    return await sp().connect();
+  } catch (e) {
+    return { ...sp().status(), error: e.message };
+  }
+});
+ipcMain.handle('spotify:disconnect', () => sp().disconnect());
+ipcMain.handle('spotify:cmd', (_e, a) => sp().cmd(a || {}));
+
 ipcMain.handle('console:connect', (_e, { board, ip }) => desk.connect(board, ip));
 ipcMain.handle('console:disconnect', () => {
   desk.disconnect();

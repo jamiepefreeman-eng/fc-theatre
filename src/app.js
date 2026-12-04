@@ -177,6 +177,7 @@
     if (!c) return '';
     if (c.type === 'audio') return c.name || c.fileName || 'Untitled';
     if (c.type === 'mics') return c.name || `Mics: ${micSceneName(c.micScene) || '(choose a scene)'}`;
+    if (c.type === 'spotify') return c.name || spCueLabel(c);
     const t = cueById(c.target);
     const tn = t ? `${t.name} (${t.number})` : '(choose a target)';
     if (c.name) return c.name;
@@ -186,6 +187,7 @@
 
   function cueLength(c) {
     if (c.type === 'mics') return null;
+    if (c.type === 'spotify') return ['fadein', 'fadeout', 'fadeto'].includes(c.spAction) ? c.fadeTime || 0 : null;
     if (c.type !== 'audio') return c.fadeTime || 0;
     const dur = c.duration || 0;
     if (!dur) return null;
@@ -353,7 +355,7 @@
         if (c.type === 'audio') {
           if (inst) inst.followNext = next.id;
         } else {
-          trackTimer(() => fireCue(next), (c.type === 'mics' ? 0 : c.fadeTime || 0) * 1000);
+          trackTimer(() => fireCue(next), (c.type === 'mics' ? 0 : c.type === 'spotify' ? cueLength(c) || 0 : c.fadeTime || 0) * 1000);
         }
       }
     };
@@ -382,6 +384,10 @@
     }
     if (c.type === 'mics') {
       if (!c.micScene) toast(`Cue ${c.number}: choose a mic scene for it`, true);
+      return null;
+    }
+    if (c.type === 'spotify') {
+      runSpotifyCue(c);
       return null;
     }
     const target = cueById(c.target);
@@ -455,7 +461,7 @@
     const sub =
       c.type === 'audio'
         ? esc(c.notes || c.fileName || '')
-        : esc(c.type === 'fade' ? `to ${fmtDb(c.fadeTo)}${c.stopAfter ? ' · then stop' : ''}` : c.type === 'mics' ? 'mic scene' : 'stop');
+        : esc(c.type === 'fade' ? `to ${fmtDb(c.fadeTo)}${c.stopAfter ? ' · then stop' : ''}` : c.type === 'mics' ? 'mic scene' : c.type === 'spotify' ? c.notes || spCueSub(c) : 'stop');
     const fades = c.type === 'audio' ? `${(c.fadeIn || 0).toFixed(1)} / ${(c.fadeOut || 0).toFixed(1)}${c.loop ? ' ⟲' : ''}${(c.automation || []).length ? ' ∿' : ''}` : '';
     const follow = c.follow === 'continue' ? '<span class="follow-tag" title="Auto-continue">⇉</span>' : c.follow === 'follow' ? '<span class="follow-tag" title="Auto-follow">↧</span>' : '';
     const pw = c.preWait > 0 ? `<span class="dim" title="Pre-wait"> +${c.preWait}s</span>` : '';
@@ -745,8 +751,15 @@
       setTab(['level', 'eq', 'trigger'].includes(active) ? active : 'level');
     } else {
       document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === 'fade'));
+      const isSp = c.type === 'spotify';
       document.querySelectorAll('.fade-only').forEach((el) => (el.hidden = c.type !== 'fade'));
-      document.querySelectorAll('.target-row').forEach((el) => (el.hidden = c.type === 'mics'));
+      document.querySelectorAll('.target-row').forEach((el) => (el.hidden = c.type === 'mics' || isSp));
+      document.querySelectorAll('.time-row').forEach((el) => (el.hidden = c.type === 'mics' || (isSp && !['fadein', 'fadeout', 'fadeto'].includes(c.spAction))));
+      document.querySelectorAll('.sp-only').forEach((el) => (el.hidden = !isSp));
+      if (isSp) {
+        document.querySelectorAll('.sp-uri-row').forEach((el) => (el.hidden = !['play', 'fadein'].includes(c.spAction)));
+        document.querySelectorAll('.sp-vol-row').forEach((el) => (el.hidden = !['play', 'fadein', 'fadeto'].includes(c.spAction)));
+      }
       $('inTarget').innerHTML =
         '<option value="">— choose a cue —</option>' +
         cues()
@@ -790,6 +803,13 @@
       $('inRetrig').value = c.retrigger || 'restart';
       syncEq(c);
     } else {
+      if (c.type === 'spotify') {
+        $('inSpAction').value = c.spAction || 'play';
+        setV('inSpUri', c.spUri || '');
+        $('inSpUriName').textContent = c.spName ? `♫ ${c.spName}` : c.spUri ? '' : 'Nothing chosen: carries on with whatever Spotify had queued';
+        setV('inSpVol', c.spVolume ?? 70);
+        $('inSpVolVal').textContent = (c.spVolume ?? 70) + '%';
+      }
       $('inTarget').value = c.target || '';
       setV('inFadeTo', c.fadeTo ?? MIN_DB);
       $('inFadeToVal').textContent = fmtDb(c.fadeTo ?? MIN_DB);
@@ -2324,6 +2344,7 @@
       paused: engine.anyPaused(),
       masterDb: S.show.settings.masterDb,
       fb: window.FCFeedback ? window.FCFeedback.remoteState() : null,
+      spotify: typeof SP !== 'undefined' && spOn() ? { playing: !!(SP.state && SP.state.is_playing), title: SP.state?.item?.name || '', artist: (SP.state?.item?.artists || []).map((a) => a.name).join(', ') } : null,
       active: [...engine.instances.values()].map((i) => {
         const c = cueById(i.cueId) || padById(i.cueId) || i.cue;
         const len = i.length;
@@ -2367,6 +2388,11 @@
       case 'fire': {
         const c = cueById(cmd.id);
         if (c) fireCue(c);
+        break;
+      }
+      case 'spotify': {
+        const ok = ['play', 'pause', 'next', 'previous', 'fadeOut', 'fadeIn'];
+        if (ok.includes(cmd.op)) spCall({ action: cmd.op, sec: cmd.op.startsWith('fade') ? 5 : undefined }, { quiet: true }).then(() => setTimeout(spPoll, 400));
         break;
       }
       case 'firePad': {
@@ -3529,6 +3555,430 @@
   );
   initMidi();
 
+  // ───────────────────────── Spotify remote ─────────────────────────
+  // Controls the Spotify app (Spotify Connect) through the main process. The music never
+  // passes through FC Theatre's engine — these are remote-control commands only.
+  const SP = { status: null, state: null, playlists: null, tab: 'playlists', results: [], pickFor: null, polling: null, lastErr: '', busy: false, devices: [] };
+  const spOn = () => fc.isDesktop && SP.status && SP.status.connected;
+  const fmtMs = (ms) => {
+    const s = Math.max(0, Math.round((ms || 0) / 1000));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  };
+  const SP_ACTIONS = { play: 'Play', fadein: 'Fade in', fadeout: 'Fade out', fadeto: 'Fade to', pause: 'Pause', resume: 'Resume', next: 'Next song' };
+
+  async function spCall(a, { quiet = false } = {}) {
+    if (!fc.isDesktop) return { error: 'Spotify control needs the desktop app' };
+    if (!spOn()) {
+      if (!quiet) toast('Connect Spotify first (top bar › Spotify)', true);
+      return { error: 'not connected' };
+    }
+    const r = await fc.spotify(a);
+    if (r && r.error && !quiet) {
+      spMsg(r.error);
+      toast(`Spotify: ${r.error}`, true, 5000);
+    } else if (!quiet) spMsg('');
+    return r || {};
+  }
+  function spMsg(t) {
+    SP.lastErr = t || '';
+    const el = $('spMsg');
+    el.hidden = !t;
+    el.textContent = t || '';
+  }
+
+  async function spRefreshStatus() {
+    if (!fc.isDesktop) return;
+    SP.status = await fc.spotifyStatus();
+    renderSpStatus();
+  }
+  function renderSpStatus() {
+    const st = SP.status || {};
+    $('spotifyDot').className = 'rdot' + (st.connected ? (SP.state && SP.state.is_playing ? ' on' : ' idle') : '');
+    $('spSetup').hidden = !!st.connected;
+    $('spMain').hidden = !st.connected;
+    $('spUser').textContent = st.connected && st.user ? `Signed in as ${st.user.name}${st.user.product && st.user.product !== 'premium' ? ' (not Premium!)' : ''}` : '';
+    if (document.activeElement !== $('spClientId')) $('spClientId').value = st.clientId || '';
+  }
+
+  async function spPoll() {
+    if (!spOn()) return;
+    const s = await fc.spotify({ action: 'state' });
+    SP.state = s && !s.error && s.item !== undefined ? s : s && !s.error && s.device ? s : null;
+    SP.stateAt = performance.now();
+    renderSpState();
+    renderSpStatus();
+    pushRemote?.();
+  }
+  function spSchedule() {
+    clearTimeout(SP.polling);
+    if (!spOn()) return;
+    const open = !$('spModal').hidden;
+    SP.polling = setTimeout(async () => {
+      await spPoll().catch(() => {});
+      spSchedule();
+    }, open ? 2500 : 10000);
+  }
+
+  function renderSpState() {
+    const s = SP.state;
+    const item = s && s.item;
+    $('spTitle').textContent = item ? item.name : s && s.device ? 'Nothing playing' : 'Spotify isn’t playing on any device';
+    $('spArtist').textContent = item ? (item.artists || []).map((a) => a.name).join(', ') || item.show?.name || '' : '';
+    const img = item && (item.album?.images || item.images || []);
+    const src = img && img.length ? (img[1] || img[0]).url : '';
+    $('spArt').style.backgroundImage = src ? `url("${src}")` : '';
+    $('spPlay').textContent = s && s.is_playing ? '❚❚' : '▶';
+    $('spShuffle').classList.toggle('on', !!(s && s.shuffle_state));
+    $('spRepeat').classList.toggle('on', !!(s && s.repeat_state && s.repeat_state !== 'off'));
+    $('spRepeat').textContent = s && s.repeat_state === 'track' ? '↻1' : '↻';
+    const vol = s && s.device ? s.device.volume_percent : null;
+    if (vol != null && !SP.dragVol) {
+      $('spVol').value = vol;
+      $('spVolVal').textContent = vol + '%';
+    }
+    $('spVol').disabled = !(s && s.device && s.device.supports_volume !== false);
+    renderSpProgress();
+    // devices dropdown keeps the active one visible
+    if (s && s.device && !SP.devices.some((d) => d.id === s.device.id)) SP.devices.unshift(s.device);
+    renderSpDevices(s && s.device ? s.device.id : SP.status?.deviceId);
+  }
+  function renderSpProgress() {
+    const s = SP.state;
+    const dur = s?.item?.duration_ms || 0;
+    let pos = s?.progress_ms || 0;
+    if (s && s.is_playing && SP.stateAt) pos += performance.now() - SP.stateAt;
+    pos = Math.min(pos, dur);
+    $('spPos').textContent = fmtMs(pos);
+    $('spDur').textContent = fmtMs(dur);
+    $('spFill').style.width = dur ? (pos / dur) * 100 + '%' : '0';
+  }
+  function renderSpDevices(activeId) {
+    const sel = $('spDevice');
+    if (!SP.devices.length) {
+      sel.innerHTML = '<option value="">No Spotify found — open Spotify</option>';
+      return;
+    }
+    sel.innerHTML = SP.devices.map((d) => `<option value="${esc(d.id)}">${d.type === 'Computer' ? '💻' : d.type === 'Smartphone' ? '📱' : '🔊'} ${esc(d.name)}${d.is_active ? ' (active)' : ''}</option>`).join('');
+    if (activeId) sel.value = activeId;
+  }
+  async function spLoadDevices() {
+    const r = await spCall({ action: 'devices' }, { quiet: true });
+    SP.devices = (r && r.devices) || [];
+    renderSpDevices(SP.state?.device?.id || SP.status?.deviceId);
+  }
+
+  function spRowHtml(it) {
+    return `<div class="sp-row" data-uri="${esc(it.uri)}" data-name="${esc(it.name)}">
+      <div class="sp-thumb" style="${it.image ? `background-image:url('${esc(it.image)}')` : ''}"></div>
+      <div class="sp-row-txt"><b>${esc(it.name)}</b><span class="dim">${esc([it.kind, it.owner, it.count != null ? it.count + ' songs' : ''].filter(Boolean).join(' · '))}</span></div>
+      ${
+        SP.pickFor
+          ? '<button class="btn primary small" data-sp="use">Use in cue</button>'
+          : '<button class="btn icon small" data-sp="play" title="Play now">▶</button><button class="btn icon small" data-sp="fadein" title="Fade in">◣</button><button class="btn ghost small" data-sp="cue" title="Add a cue that plays this">＋ Cue</button>'
+      }
+    </div>`;
+  }
+  function renderSpList() {
+    const list = SP.tab === 'search' ? SP.results : SP.playlists;
+    $('spList').innerHTML =
+      list == null
+        ? '<div class="active-empty small">Loading…</div>'
+        : list.length
+          ? list.map(spRowHtml).join('')
+          : `<div class="active-empty small">${SP.tab === 'search' ? (($('spSearch').value || '').trim() ? 'Nothing found.' : 'Type to search Spotify.') : 'No playlists in your library.'}</div>`;
+  }
+  async function spLoadPlaylists(force) {
+    if (SP.playlists && !force) return renderSpList();
+    SP.playlists = null;
+    renderSpList();
+    const r = await spCall({ action: 'playlists' }, { quiet: true });
+    SP.playlists = (r && r.items) || [];
+    if (r && r.error) spMsg(r.error);
+    renderSpList();
+  }
+
+  async function openSpotify({ pickFor = null } = {}) {
+    if (!fc.isDesktop) return toast('Spotify control needs the desktop app', true);
+    SP.pickFor = pickFor;
+    $('spPickHint').hidden = !pickFor;
+    if (pickFor) $('spPickCue').textContent = pickFor.number;
+    openModal('spModal');
+    await spRefreshStatus();
+    if (spOn()) {
+      spPoll();
+      spLoadDevices();
+      spLoadPlaylists();
+    }
+    spSchedule();
+  }
+  $('btnSpotify').addEventListener('click', () => openSpotify());
+
+  // ── setup ──
+  document.querySelectorAll('[data-ext]').forEach((a) =>
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      window.open(a.dataset.ext);
+    })
+  );
+  document.querySelectorAll('.sp-copy').forEach((c) =>
+    c.addEventListener('click', () => {
+      navigator.clipboard?.writeText(c.textContent).then(() => toast('Copied'));
+    })
+  );
+  $('spConnect').addEventListener('click', async () => {
+    const id = $('spClientId').value.trim();
+    if (!/^[0-9a-f]{32}$/i.test(id)) {
+      $('spSetupMsg').textContent = 'That doesn’t look like a Client ID — it’s 32 letters and numbers, from your Spotify app’s Settings page.';
+      return;
+    }
+    await fc.spotifySetClient(id);
+    $('spSetupMsg').textContent = 'Your browser has opened — log in to Spotify and click Agree, then come back here…';
+    $('spConnect').disabled = true;
+    const st = await fc.spotifyConnect();
+    $('spConnect').disabled = false;
+    if (st.error) {
+      $('spSetupMsg').textContent = st.error;
+      return;
+    }
+    $('spSetupMsg').textContent = '';
+    SP.status = st;
+    toast(`Spotify connected${st.user ? ` — ${st.user.name}` : ''}`);
+    if (st.user && st.user.product && st.user.product !== 'premium') toast('This Spotify account isn’t Premium — Spotify only allows playback control with Premium', true, 7000);
+    openSpotify({ pickFor: SP.pickFor });
+  });
+  $('spDisconnect').addEventListener('click', async () => {
+    SP.status = await fc.spotifyDisconnect();
+    SP.state = null;
+    SP.playlists = null;
+    renderSpStatus();
+    pushRemote?.();
+  });
+  $('spChangeId').addEventListener('click', () => {
+    $('spSetup').hidden = false;
+    $('spMain').hidden = true;
+  });
+  fc.isDesktop && fc.on && fc.on('spotify:event', (ev) => ev.type === 'status' && ((SP.status = ev.status), renderSpStatus()));
+
+  // ── transport ──
+  const afterCmd = () => setTimeout(spPoll, 350);
+  $('spPlay').addEventListener('click', async () => {
+    await spCall({ action: SP.state && SP.state.is_playing ? 'pause' : 'play' });
+    afterCmd();
+  });
+  $('spNext').addEventListener('click', async () => (await spCall({ action: 'next' }), afterCmd()));
+  $('spPrev').addEventListener('click', async () => (await spCall({ action: 'previous' }), afterCmd()));
+  $('spShuffle').addEventListener('click', async () => (await spCall({ action: 'shuffle', on: !(SP.state && SP.state.shuffle_state) }), afterCmd()));
+  $('spRepeat').addEventListener('click', async () => {
+    const order = ['off', 'context', 'track'];
+    const cur = (SP.state && SP.state.repeat_state) || 'off';
+    await spCall({ action: 'repeat', mode: order[(order.indexOf(cur) + 1) % 3] });
+    afterCmd();
+  });
+  let volTimer = null;
+  $('spVol').addEventListener('input', (e) => {
+    SP.dragVol = true;
+    $('spVolVal').textContent = e.target.value + '%';
+    clearTimeout(volTimer);
+    // Spotify takes a few volume changes a second at most
+    volTimer = setTimeout(async () => {
+      await spCall({ action: 'volume', pct: Number(e.target.value) });
+      SP.dragVol = false;
+    }, 180);
+  });
+  $('spBar').addEventListener('click', async (e) => {
+    const dur = SP.state?.item?.duration_ms;
+    if (!dur) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    await spCall({ action: 'seek', ms: ((e.clientX - r.left) / r.width) * dur });
+    afterCmd();
+  });
+  const fadeSec = () => Math.max(0, Number($('spFadeSec').value) || 0);
+  $('spFadeOut').addEventListener('click', async () => {
+    spMsg(`Fading out over ${fadeSec()} s…`);
+    await spCall({ action: 'fadeOut', sec: fadeSec() });
+    afterCmd();
+  });
+  $('spFadeIn').addEventListener('click', async () => {
+    spMsg(`Fading in over ${fadeSec()} s…`);
+    await spCall({ action: 'fadeIn', sec: fadeSec(), pct: SP.lastUpVol });
+    afterCmd();
+  });
+  $('spDevice').addEventListener('change', async (e) => {
+    if (!e.target.value) return;
+    await spCall({ action: 'transfer', deviceId: e.target.value, play: !!(SP.state && SP.state.is_playing) });
+    afterCmd();
+  });
+  $('spDevRefresh').addEventListener('click', spLoadDevices);
+  $('spOpenApp').addEventListener('click', async () => {
+    await fc.spotify({ action: 'openApp' });
+    setTimeout(spLoadDevices, 4000);
+  });
+
+  // ── library ──
+  document.querySelectorAll('[data-sptab]').forEach((b) =>
+    b.addEventListener('click', () => {
+      SP.tab = b.dataset.sptab;
+      document.querySelectorAll('[data-sptab]').forEach((x) => x.classList.toggle('on', x === b));
+      $('spSearch').hidden = SP.tab !== 'search';
+      if (SP.tab === 'search') $('spSearch').focus();
+      else spLoadPlaylists();
+      renderSpList();
+    })
+  );
+  let searchTimer = null;
+  $('spSearch').addEventListener('input', (e) => {
+    clearTimeout(searchTimer);
+    const q = e.target.value.trim();
+    searchTimer = setTimeout(async () => {
+      if (!q) {
+        SP.results = [];
+        return renderSpList();
+      }
+      const r = await spCall({ action: 'search', q }, { quiet: true });
+      SP.results = (r && r.items) || [];
+      if (r && r.error) spMsg(r.error);
+      renderSpList();
+    }, 350);
+  });
+  $('spList').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-sp]');
+    const row = e.target.closest('.sp-row');
+    if (!b || !row) return;
+    const uri = row.dataset.uri;
+    const name = row.dataset.name;
+    if (b.dataset.sp === 'play') {
+      await spCall({ action: 'play', uri });
+      afterCmd();
+    } else if (b.dataset.sp === 'fadein') {
+      spMsg(`Fading in “${name}”…`);
+      await spCall({ action: 'fadeIn', uri, sec: fadeSec() });
+      afterCmd();
+    } else if (b.dataset.sp === 'cue') {
+      addSpotifyCue({ spUri: uri, spName: name, spAction: 'fadein' });
+      toast(`Added a cue that fades in “${name}”`);
+    } else if (b.dataset.sp === 'use') {
+      const c = cueById(SP.pickFor?.id);
+      if (c) {
+        pushUndo(true);
+        c.spUri = uri;
+        c.spName = name;
+        if (!['play', 'fadein'].includes(c.spAction)) c.spAction = 'play';
+        markDirty();
+        renderRow(c);
+        if (sel() === c) renderInspector();
+      }
+      SP.pickFor = null;
+      closeModals();
+    }
+  });
+
+  // ── Spotify cues ──
+  function addSpotifyCue(props = {}) {
+    pushUndo(true);
+    const c = newControlCue('spotify', null);
+    Object.assign(c, { spAction: 'fadein', spUri: '', spName: '', spVolume: 70, fadeTime: 5, ...props });
+    const at = S.selectedId && cueIndex(S.selectedId) >= 0 ? cueIndex(S.selectedId) + 1 : cues().length;
+    c.number = numberAt(at);
+    cues().splice(at, 0, c);
+    S.selectedPad = null;
+    S.selectedId = c.id;
+    if (!S.standbyId) S.standbyId = c.id;
+    markDirty();
+    renderAll();
+    if (!spOn()) toast('Connect Spotify (top bar › Spotify) so this cue can run');
+    return c;
+  }
+  $('btnAddSpotify').addEventListener('click', () => addSpotifyCue());
+
+  function runSpotifyCue(c) {
+    const sec = c.fadeTime || 0;
+    const uri = c.spUri || undefined;
+    const map = {
+      play: { action: 'play', uri, volume: c.spVolume },
+      fadein: { action: 'fadeIn', uri, sec, pct: c.spVolume },
+      fadeout: { action: 'fadeOut', sec },
+      fadeto: { action: 'fadeTo', pct: c.spVolume, sec },
+      pause: { action: 'pause' },
+      resume: { action: 'play' },
+      next: { action: 'next' },
+    };
+    const a = map[c.spAction] || map.play;
+    spCall(a, { quiet: true }).then((r) => {
+      if (r && r.error && r.error !== 'not connected') toast(`Cue ${c.number} (Spotify): ${r.error}`, true, 5000);
+      else if (r && r.error) toast(`Cue ${c.number}: connect Spotify first (top bar › Spotify)`, true);
+      setTimeout(spPoll, 400);
+    });
+  }
+  function spCueLabel(c) {
+    const what = c.spName ? ` “${c.spName}”` : '';
+    switch (c.spAction) {
+      case 'play':
+        return `Spotify: play${what}`;
+      case 'fadein':
+        return `Spotify: fade in${what}`;
+      case 'fadeout':
+        return 'Spotify: fade out';
+      case 'fadeto':
+        return `Spotify: fade to ${c.spVolume ?? 70}%`;
+      default:
+        return `Spotify: ${(SP_ACTIONS[c.spAction] || 'play').toLowerCase()}`;
+    }
+  }
+  function spCueSub(c) {
+    const t = ['fadein', 'fadeout', 'fadeto'].includes(c.spAction) ? ` over ${c.fadeTime || 0}s` : '';
+    const v = ['play', 'fadein', 'fadeto'].includes(c.spAction) ? ` · ${c.spVolume ?? 70}%` : '';
+    return `${SP_ACTIONS[c.spAction] || 'Play'}${t}${v}`;
+  }
+
+  // inspector bindings for Spotify cues
+  bind('inSpAction', 'change', (c, el) => {
+    c.spAction = el.value;
+    renderInspector();
+  });
+  bind('inSpVol', 'input', (c, el) => {
+    c.spVolume = Number(el.value);
+    $('inSpVolVal').textContent = c.spVolume + '%';
+  });
+  $('inSpUri').addEventListener('change', async (e) => {
+    const c = sel();
+    if (!c || c.type !== 'spotify') return;
+    const raw = e.target.value.trim();
+    pushUndo(true);
+    if (!raw) {
+      c.spUri = '';
+      c.spName = '';
+    } else {
+      const r = spOn() ? await fc.spotify({ action: 'resolve', uri: raw }) : null;
+      if (r && !r.error) {
+        c.spUri = r.uri;
+        c.spName = r.name;
+      } else if (/spotify[:.]/.test(raw)) {
+        c.spUri = raw;
+        c.spName = '';
+        if (r && r.error) toast(r.error, true);
+      } else {
+        toast('Paste a Spotify link (Share › Copy link) or use Choose…', true);
+        e.target.value = c.spUri || '';
+        return;
+      }
+    }
+    markDirty();
+    renderRow(c);
+    syncInspectorValues();
+  });
+  $('btnSpPick').addEventListener('click', () => {
+    const c = sel();
+    if (c && c.type === 'spotify') openSpotify({ pickFor: c });
+  });
+
+  // keep the progress bar moving between polls
+  setInterval(() => !$('spModal').hidden && SP.state && SP.state.is_playing && renderSpProgress(), 500);
+  spRefreshStatus().then(() => {
+    if (spOn()) spPoll().then(spSchedule);
+  });
+  // polling speeds up while the Spotify window is open
+  new MutationObserver(spSchedule).observe($('spModal'), { attributes: true, attributeFilter: ['hidden'] });
+
   // ───────────────────────── Sound effects pads ─────────────────────────
   // A library of pads that lives on this computer (not in the show): built-in effects plus
   // your own. Each pad is shaped like an audio cue, so the inspector edits its EQ, trims,
@@ -4360,5 +4810,5 @@
   }
 
   // Exposed for testing / debugging
-  window.FCT = { S, P, setSfxMode, setView, padById, firePad, padToCue, cueToPad, selectPad, addPadFiles, removePad, engine, D, dcaList, applyMicScene, getScene, swapMic, captureLevels, con, dbToFader, faderToDb, toast, markDirty, openModal, closeModals, micSceneName, esc, fmtHz, fc, applyMicScene, midiIn, M, L, applyLayout, addAudioCues, fireCue, go, fadeAll, stopAll, pauseAll, loadShowData, saveShow, undo, startDownload };
+  window.FCT = { S, P, SP, openSpotify, addSpotifyCue, runSpotifyCue, setSfxMode, setView, padById, firePad, padToCue, cueToPad, selectPad, addPadFiles, removePad, engine, D, dcaList, applyMicScene, getScene, swapMic, captureLevels, con, dbToFader, faderToDb, toast, markDirty, openModal, closeModals, micSceneName, esc, fmtHz, fc, applyMicScene, midiIn, M, L, applyLayout, addAudioCues, fireCue, go, fadeAll, stopAll, pauseAll, loadShowData, saveShow, undo, startDownload };
 })();

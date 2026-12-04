@@ -80,6 +80,11 @@
   .tag.audio { color:#5aa2e0; } .tag.fade { color:var(--amber); } .tag.stop { color:var(--red); }
   .fire { width:46px; height:40px; border-radius:10px; background:var(--panel2); border:1px solid var(--line); font-size:16px; color:var(--green); flex-shrink:0; }
   .fire.stop { color:#ff8a80; }
+  .spc { background:var(--panel); border:1px solid var(--line); border-left:4px solid #1db954; border-radius:12px; padding:10px 12px; margin:12px 0; }
+  .spc-t { font-size:14px; margin-bottom:8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .spc-b { display:flex; gap:6px; flex-wrap:wrap; }
+  .spc-b button { flex:1; min-width:52px; background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:9px; padding:10px 6px; font-size:14px; }
+  body.locked .spc-b button { pointer-events:none; opacity:.35; }
   .fxh { display:flex; align-items:center; gap:8px; }
   .fxh select { margin-left:auto; background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:5px 6px; font-size:12px; max-width:55%; }
   .fx { display:grid; grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); gap:6px; }
@@ -153,6 +158,16 @@
       <div id="active" class="cues"><div class="empty">Silence.</div></div>
     </div>
     <div class="col">
+      <div class="spc" id="spCard" hidden>
+        <div class="spc-t"><b>♫ Spotify</b> <span id="spNow" class="dim"></span></div>
+        <div class="spc-b">
+          <button data-spop="previous">⏮</button>
+          <button data-spop="play" id="spPP">▶</button>
+          <button data-spop="next">⏭</button>
+          <button data-spop="fadeOut">◢ Fade out</button>
+          <button data-spop="fadeIn">◣ Fade in</button>
+        </div>
+      </div>
       <h3>CUES</h3>
       <div class="cues" id="cues"></div>
       <h3 class="fxh">SOUND EFFECTS <select id="fxCat"></select></h3>
@@ -248,6 +263,10 @@
     const list = pads.filter((p) => fxCat === '*' || p.category === fxCat);
     $('fx').innerHTML = list.length ? list.map((p) => `<button class="pad" data-id="${p.id}" style="--pc:${p.color}">${esc(p.name)}${p.loop ? '<i>⟲</i>' : ''}</button>`).join('') : '<div class="empty">No sound effects.</div>';
   }
+  $('spCard').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-spop]'); if (!b) return;
+    buzz(); send('spotify', { op: b.dataset.spop === 'play' && b.dataset.playing === '1' ? 'pause' : b.dataset.spop });
+  });
   $('fxCat').addEventListener('change', (e) => { fxCat = e.target.value; localStorage.setItem('fcRemoteFxCat', fxCat); renderFx(); });
   $('fx').addEventListener('click', (e) => {
     const b = e.target.closest('.pad'); if (!b) return;
@@ -269,6 +288,12 @@
     state = s;
     if (s.cues) cues = s.cues;
     if (s.pads) { pads = s.pads; renderFx(); }
+    $('spCard').hidden = !s.spotify;
+    if (s.spotify) {
+      $('spNow').textContent = s.spotify.title ? `${s.spotify.title}${s.spotify.artist ? ' — ' + s.spotify.artist : ''}` : 'Nothing playing';
+      $('spPP').textContent = s.spotify.playing ? '❚❚' : '▶';
+      $('spPP').dataset.playing = s.spotify.playing ? '1' : '0';
+    }
     $('show').textContent = s.show || 'Untitled Show';
     const sb = s.standby;
     $('sbNum').textContent = sb ? sb.number : '—';

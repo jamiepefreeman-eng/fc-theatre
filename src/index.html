@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: https://i.scdn.co https://*.scdn.co https://mosaic.scdn.co https://image-cdn-ak.spotifycdn.com https://image-cdn-fa.spotifycdn.com; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
   <title>FC Theatre</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -42,6 +42,7 @@
 
         <button class="btn remote-btn" id="btnFeedback" title="Anti-feedback"><span class="rdot" id="fbDot"></span>Feedback</button>
         <button class="btn remote-btn" id="btnConsole" title="Sound console (X32 / M32 / X Air) and mic scenes"><span class="rdot" id="consoleDot"></span>Console</button>
+        <button class="btn remote-btn" id="btnSpotify" title="Spotify remote — control the Spotify app for pre-show, interval and rehearsals"><span class="rdot" id="spotifyDot"></span>Spotify</button>
         <button class="btn remote-btn" id="btnMidi" title="MIDI controller setup"><span class="rdot" id="midiDot"></span>MIDI</button>
         <button class="btn remote-btn" id="btnRemote" title="Control FC Theatre from a phone or tablet"><span class="rdot" id="remoteDot"></span>Remote</button>
         <div class="clock mono" id="clock">00:00:00</div>
@@ -79,6 +80,7 @@
           <button class="btn yt" id="btnAddYT">▶ YouTube</button>
           <button class="btn" id="btnAddFade" title="Add a fade cue for the selected cue">◢ Fade cue</button>
           <button class="btn" id="btnAddStop" title="Add a stop cue for the selected cue">■ Stop cue</button>
+          <button class="btn" id="btnAddSpotify" title="Add a cue that controls Spotify (play a playlist, fade out, …)">♫ Spotify cue</button>
           <button class="btn" id="btnAddMics" title="Add a cue that only changes the mic scene">🎤 Mic cue</button>
           <span class="sep"></span>
           <button class="btn ghost" id="btnDup" title="Duplicate (Ctrl/⌘+D)">Duplicate</button>
@@ -356,6 +358,29 @@
 
             <!-- Fade/Stop cue options (shown for those types) -->
             <div class="tab-pane" data-pane="fade">
+              <div class="row sp-only">
+                <label>Spotify</label>
+                <select id="inSpAction">
+                  <option value="play">Play (straight in)</option>
+                  <option value="fadein">Fade in and play</option>
+                  <option value="fadeout">Fade out, then pause</option>
+                  <option value="fadeto">Fade to a volume</option>
+                  <option value="pause">Pause</option>
+                  <option value="resume">Resume</option>
+                  <option value="next">Next song</option>
+                </select>
+              </div>
+              <div class="row sp-only sp-uri-row">
+                <label>What to play</label>
+                <input id="inSpUri" placeholder="Paste a Spotify link, or leave empty to carry on where it is" />
+                <button class="btn ghost small" id="btnSpPick" title="Choose from your playlists or search">Choose…</button>
+              </div>
+              <div class="row sp-only sp-uri-row"><label></label><span class="dim" id="inSpUriName"></span></div>
+              <div class="row sp-only sp-vol-row">
+                <label>Volume</label>
+                <input type="range" id="inSpVol" min="0" max="100" step="1" class="fader-h" />
+                <span class="mono val" id="inSpVolVal"></span>
+              </div>
               <div class="row target-row">
                 <label>Target</label>
                 <select id="inTarget"></select>
@@ -365,7 +390,7 @@
                 <input type="range" id="inFadeTo" min="-60" max="12" step="0.5" class="fader-h" />
                 <span class="mono val" id="inFadeToVal"></span>
               </div>
-              <div class="row target-row">
+              <div class="row time-row">
                 <label>Over</label>
                 <input type="number" id="inFadeTime" min="0" step="0.1" class="num" /> <span class="dim">seconds</span>
               </div>
@@ -622,6 +647,81 @@
   </div>
 
   <!-- ───────── MIDI modal ───────── -->
+  <div class="modal" id="spModal" hidden>
+    <div class="modal-card sp-card">
+      <div class="modal-head">
+        <h3><span class="sp-mark">♫</span> Spotify remote</h3>
+        <span class="grow"></span>
+        <span class="dim small" id="spUser"></span>
+        <button class="btn icon ghost" data-close>✕</button>
+      </div>
+      <div id="spSetup">
+        <p class="dim">FC Theatre controls the <b>Spotify app on this computer</b>: play, pause, skip, volume and smooth fades. The music plays from Spotify itself, so set Spotify's audio output to the interface or desk you want. You need <b>Spotify Premium</b>.</p>
+        <p class="dim">Spotify only lets each person's own “developer app” do this, so there's a one-time setup (about 3 minutes):</p>
+        <ol class="sp-steps">
+          <li>Go to <a href="#" data-ext="https://developer.spotify.com/dashboard">developer.spotify.com/dashboard</a> and log in with your Spotify account.</li>
+          <li>Click <b>Create app</b>. Name it <i>FC Theatre</i>, write anything for the description.</li>
+          <li>Under <b>Redirect URIs</b>, add exactly: <code class="sp-copy" title="Click to copy">http://127.0.0.1/callback</code></li>
+          <li>Tick <b>Web API</b>, agree to the terms and <b>Save</b>.</li>
+          <li>Open the app's <b>Settings</b>, copy the <b>Client ID</b> and paste it here:</li>
+        </ol>
+        <div class="row">
+          <input id="spClientId" class="mono" placeholder="Client ID (32 characters)" spellcheck="false" style="flex:1" />
+          <button class="btn primary" id="spConnect">Connect to Spotify</button>
+        </div>
+        <p class="hint" id="spSetupMsg"></p>
+        <p class="hint">Your browser opens so you can allow access. FC Theatre keeps only a sign-in token on this computer, never your password. Spotify's own terms say it's for personal listening, not for playing to a public audience; for house music in a venue, use music you're licensed to play.</p>
+      </div>
+      <div id="spMain" hidden>
+        <div class="sp-now">
+          <div class="sp-art" id="spArt"></div>
+          <div class="sp-meta">
+            <div class="sp-title" id="spTitle">Nothing playing</div>
+            <div class="dim" id="spArtist"></div>
+            <div class="sp-prog"><span id="spPos" class="mono dim">0:00</span><div class="sp-bar" id="spBar"><i id="spFill"></i></div><span id="spDur" class="mono dim">0:00</span></div>
+          </div>
+        </div>
+        <div class="sp-ctrl">
+          <button class="btn ghost icon" id="spShuffle" title="Shuffle">⤮</button>
+          <button class="btn icon" id="spPrev" title="Previous">⏮</button>
+          <button class="btn primary sp-play" id="spPlay" title="Play / pause">▶</button>
+          <button class="btn icon" id="spNext" title="Next">⏭</button>
+          <button class="btn ghost icon" id="spRepeat" title="Repeat">↻</button>
+          <span class="grow"></span>
+          <span class="dim small">VOL</span>
+          <input type="range" id="spVol" min="0" max="100" step="1" class="fader-h sp-vol" />
+          <span class="mono val" id="spVolVal">–</span>
+        </div>
+        <div class="sp-ctrl">
+          <button class="btn" id="spFadeOut" title="Fade Spotify down and pause it">◢ Fade out</button>
+          <button class="btn" id="spFadeIn" title="Start Spotify silent and bring it up">◣ Fade in</button>
+          <input type="number" id="spFadeSec" class="num" min="0" max="30" step="0.5" value="5" /> <span class="dim">s</span>
+          <span class="grow"></span>
+          <select id="spDevice" title="Which Spotify to control"></select>
+          <button class="btn ghost small" id="spDevRefresh" title="Look for Spotify devices again">↻</button>
+          <button class="btn ghost small" id="spOpenApp" title="Open the Spotify app">Open Spotify</button>
+        </div>
+        <div class="sp-msg" id="spMsg" hidden></div>
+        <div class="sp-lib-head">
+          <div class="view-tabs">
+            <button class="on" data-sptab="playlists">My playlists</button>
+            <button data-sptab="search">Search</button>
+          </div>
+          <input id="spSearch" type="search" placeholder="Search songs, albums, playlists…" hidden />
+          <span class="grow"></span>
+          <span class="dim small" id="spPickHint" hidden>Choose what cue <b id="spPickCue"></b> should play</span>
+        </div>
+        <div class="sp-list" id="spList"><div class="active-empty small">Loading…</div></div>
+        <div class="modal-foot">
+          <span class="dim small">Rows: ▶ play now · ◣ fade in · ＋ make a cue</span>
+          <span class="grow"></span>
+          <button class="btn ghost small" id="spChangeId">Change Client ID</button>
+          <button class="btn ghost small" id="spDisconnect">Disconnect</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="modal" id="midiModal" hidden>
     <div class="modal-card midi-card">
       <div class="modal-head">

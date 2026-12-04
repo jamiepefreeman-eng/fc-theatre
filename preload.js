@@ -49,6 +49,11 @@ contextBridge.exposeInMainWorld('fc', {
   remoteState: (state) => ipcRenderer.send('remote:state', state),
 
   // Sound console
+  spotifyStatus: () => ipcRenderer.invoke('spotify:status'),
+  spotifySetClient: (id) => ipcRenderer.invoke('spotify:set-client', id),
+  spotifyConnect: () => ipcRenderer.invoke('spotify:connect'),
+  spotifyDisconnect: () => ipcRenderer.invoke('spotify:disconnect'),
+  spotify: (a) => ipcRenderer.invoke('spotify:cmd', a),
   consoleConnect: (board, ip) => ipcRenderer.invoke('console:connect', { board, ip }),
   consoleDisconnect: () => ipcRenderer.invoke('console:disconnect'),
   consoleStatus: () => ipcRenderer.invoke('console:status'),
@@ -66,7 +71,7 @@ contextBridge.exposeInMainWorld('fc', {
   // Events from the main process
   on: (channel, fn) => {
     const allowed = [
-      'yt:progress', 'show:open-path', 'app:request-close', 'remote:cmd', 'menu:reset-layout', 'console:event', 'menu:collect', 'menu:backups',
+      'yt:progress', 'show:open-path', 'app:request-close', 'remote:cmd', 'menu:reset-layout', 'console:event', 'spotify:event', 'menu:collect', 'menu:backups',
       'menu:new', 'menu:open', 'menu:save', 'menu:saveas', 'menu:import', 'menu:youtube',
     ];
     if (!allowed.includes(channel)) return;
