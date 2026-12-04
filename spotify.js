@@ -24,13 +24,13 @@ function toUri(s) {
   return m ? `spotify:${m[1]}:${m[2]}` : '';
 }
 
-class Spotify {
+class SpotifyWeb {
   constructor({ file, safeStorage, openExternal, onEvent }) {
     this.file = file;
     this.safe = safeStorage;
     this.openExternal = openExternal;
     this.onEvent = onEvent || (() => {});
-    this.cfg = { clientId: '', refresh: '', deviceId: '', user: null };
+    this.cfg = { clientId: '', refresh: '', deviceId: '', user: null, mode: '' };
     this.access = null; // { token, exp }
     this.fadeId = 0;
     this.lastVolume = null;
@@ -45,11 +45,11 @@ class Spotify {
       let refresh = '';
       if (j.refreshEnc && this.safe?.isEncryptionAvailable()) refresh = this.safe.decryptString(Buffer.from(j.refreshEnc, 'base64'));
       else if (j.refresh) refresh = j.refresh;
-      this.cfg = { clientId: j.clientId || '', refresh, deviceId: j.deviceId || '', user: j.user || null };
+      this.cfg = { clientId: j.clientId || '', refresh, deviceId: j.deviceId || '', user: j.user || null, mode: j.mode || '' };
     } catch {}
   }
   save() {
-    const out = { clientId: this.cfg.clientId, deviceId: this.cfg.deviceId, user: this.cfg.user };
+    const out = { clientId: this.cfg.clientId, deviceId: this.cfg.deviceId, user: this.cfg.user, mode: this.cfg.mode };
     if (this.cfg.refresh) {
       if (this.safe?.isEncryptionAvailable()) out.refreshEnc = this.safe.encryptString(this.cfg.refresh).toString('base64');
       else out.refresh = this.cfg.refresh;
@@ -386,4 +386,86 @@ class Spotify {
   }
 }
 
-module.exports = { Spotify, toUri };
+// Name of a song / playlist from its link, without any sign-in (Spotify's public oEmbed)
+async function oembedName(uri) {
+  const [, kind, id] = uri.split(':');
+  try {
+    const r = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/${kind}/${id}`)}`);
+    if (!r.ok) return null;
+    const j = await r.json();
+    return j.title || null;
+  } catch {
+    return null;
+  }
+}
+
+// Picks between controlling the Spotify app directly ('local', no setup) and the
+// Web API with the user's own developer app ('web', adds playlists, search, devices).
+class Spotify {
+  constructor(opts) {
+    this.web = new SpotifyWeb(opts);
+    const { makeLocal } = require('./spotify-local');
+    this.local = makeLocal({ dir: opts.tmpDir, openApp: () => opts.openExternal('spotify:') });
+    const m = this.web.cfg.mode;
+    this.mode = m === 'web' || m === 'local' ? m : this.web.cfg.refresh ? 'web' : 'local';
+    if (!this.local) this.mode = 'web';
+    this.onEvent = opts.onEvent || (() => {});
+  }
+  status() {
+    const caps = this.mode === 'local' && this.local ? this.local.caps : { playUri: true, browse: true, devices: true, art: true, name: '' };
+    return { ...this.web.status(), mode: this.mode, platform: process.platform, localAvailable: !!this.local, caps };
+  }
+  setMode(m) {
+    if (m === 'local' && !this.local) m = 'web';
+    this.mode = m === 'local' ? 'local' : 'web';
+    this.web.cfg.mode = this.mode;
+    this.web.save();
+    this.onEvent({ type: 'status', status: this.status() });
+    return this.status();
+  }
+  setClientId(id) {
+    this.web.setClientId(id);
+    return this.status();
+  }
+  setDevice(id) {
+    this.web.setDevice(id);
+    return this.status();
+  }
+  async connect() {
+    await this.web.connect();
+    this.mode = 'web';
+    this.web.cfg.mode = 'web';
+    this.web.save();
+    return this.status();
+  }
+  disconnect() {
+    this.web.disconnect();
+    if (this.local) this.mode = 'local';
+    this.web.cfg.mode = this.mode;
+    this.web.save();
+    return this.status();
+  }
+  async cmd(a) {
+    try {
+      if (a.action === 'resolve') {
+        const uri = toUri(a.uri);
+        if (!uri) return { error: 'That isn’t a Spotify link' };
+        if (this.mode === 'web' && this.web.cfg.refresh) return this.web.cmd(a);
+        const name = await oembedName(uri);
+        return { uri, kind: uri.split(':')[1], name: name || '' };
+      }
+      if (this.mode === 'local' && this.local) {
+        if (a.uri) a = { ...a, uri: toUri(a.uri) };
+        return await this.local.cmd(a);
+      }
+      return await this.web.cmd(a);
+    } catch (e) {
+      return { error: e.message || String(e) };
+    }
+  }
+  stop() {
+    if (this.local && this.local.stop) this.local.stop();
+  }
+}
+
+module.exports = { Spotify, SpotifyWeb, toUri };

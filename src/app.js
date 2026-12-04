@@ -757,7 +757,8 @@
       document.querySelectorAll('.time-row').forEach((el) => (el.hidden = c.type === 'mics' || (isSp && !['fadein', 'fadeout', 'fadeto'].includes(c.spAction))));
       document.querySelectorAll('.sp-only').forEach((el) => (el.hidden = !isSp));
       if (isSp) {
-        document.querySelectorAll('.sp-uri-row').forEach((el) => (el.hidden = !['play', 'fadein'].includes(c.spAction)));
+        document.querySelectorAll('.sp-uri-row').forEach((el) => (el.hidden = !['play', 'fadein'].includes(c.spAction) || (spLocal() && !spCaps().playUri)));
+        $('btnSpPick').hidden = spLocal() && !spCaps().browse;
         document.querySelectorAll('.sp-vol-row').forEach((el) => (el.hidden = !['play', 'fadein', 'fadeto'].includes(c.spAction)));
       }
       $('inTarget').innerHTML =
@@ -3559,7 +3560,9 @@
   // Controls the Spotify app (Spotify Connect) through the main process. The music never
   // passes through FC Theatre's engine — these are remote-control commands only.
   const SP = { status: null, state: null, playlists: null, tab: 'playlists', results: [], pickFor: null, polling: null, lastErr: '', busy: false, devices: [] };
-  const spOn = () => fc.isDesktop && SP.status && SP.status.connected;
+  const spOn = () => fc.isDesktop && SP.status && (SP.status.mode === 'local' || SP.status.connected);
+  const spLocal = () => SP.status && SP.status.mode === 'local';
+  const spCaps = () => (SP.status && SP.status.caps) || { playUri: true, browse: true, devices: true, art: true };
   const fmtMs = (ms) => {
     const s = Math.max(0, Math.round((ms || 0) / 1000));
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -3576,7 +3579,7 @@
     if (r && r.error && !quiet) {
       spMsg(r.error);
       toast(`Spotify: ${r.error}`, true, 5000);
-    } else if (!quiet) spMsg('');
+    } else if (!quiet) spMsg(r && r.note ? r.note : '');
     return r || {};
   }
   function spMsg(t) {
@@ -3593,10 +3596,25 @@
   }
   function renderSpStatus() {
     const st = SP.status || {};
-    $('spotifyDot').className = 'rdot' + (st.connected ? (SP.state && SP.state.is_playing ? ' on' : ' idle') : '');
-    $('spSetup').hidden = !!st.connected;
-    $('spMain').hidden = !st.connected;
-    $('spUser').textContent = st.connected && st.user ? `Signed in as ${st.user.name}${st.user.product && st.user.product !== 'premium' ? ' (not Premium!)' : ''}` : '';
+    const local = st.mode === 'local';
+    const caps = spCaps();
+    $('spotifyDot').className = 'rdot' + (local || st.connected ? (SP.state && SP.state.is_playing ? ' on' : ' idle') : '');
+    $('spModes').hidden = !st.localAvailable;
+    document.querySelectorAll('[data-spmode]').forEach((b) => b.classList.toggle('on', b.dataset.spmode === (local ? 'local' : 'web')));
+    $('spSetup').hidden = local || !!st.connected;
+    $('spMain').hidden = !local && !st.connected;
+    $('spUser').textContent = local ? `Direct control · ${caps.name || 'this computer'}` : st.connected && st.user ? `Signed in as ${st.user.name}${st.user.product && st.user.product !== 'premium' ? ' (not Premium!)' : ''}` : '';
+    $('spLibHead').hidden = !caps.browse;
+    $('spList').hidden = !caps.browse;
+    $('spRowsHint').hidden = !caps.browse;
+    $('spLinkBox').hidden = caps.browse;
+    $('spLinkRow').hidden = !caps.playUri;
+    $('spLocalNote').innerHTML = caps.playUri
+      ? 'Paste a song, album or playlist link to play it. For your playlists and search inside FC Theatre, switch to <b>Spotify account</b> above.'
+      : 'On Windows, FC Theatre controls whatever Spotify has loaded: <b>start your playlist in Spotify</b>, then play, pause, skip and fade from here or from cues. To choose what plays from FC Theatre, switch to <b>Spotify account</b> above.';
+    $('spDevice').hidden = !caps.devices;
+    $('spDevRefresh').hidden = !caps.devices;
+    document.querySelectorAll('.sp-web-only').forEach((el) => (el.hidden = local));
     if (document.activeElement !== $('spClientId')) $('spClientId').value = st.clientId || '';
   }
 
@@ -3706,8 +3724,9 @@
     await spRefreshStatus();
     if (spOn()) {
       spPoll();
-      spLoadDevices();
-      spLoadPlaylists();
+      if (spCaps().devices) spLoadDevices();
+      if (spCaps().browse) spLoadPlaylists();
+      else if (pickFor) setTimeout(() => $('spLink').focus(), 50);
     }
     spSchedule();
   }
@@ -3752,6 +3771,61 @@
     SP.playlists = null;
     renderSpStatus();
     pushRemote?.();
+  });
+  document.querySelectorAll('[data-spmode]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      SP.status = await fc.spotifySetMode(b.dataset.spmode);
+      SP.state = null;
+      SP.playlists = null;
+      renderSpStatus();
+      renderSpState();
+      if (spOn()) openSpotify({ pickFor: SP.pickFor });
+    })
+  );
+  async function spLinkUri() {
+    const raw = $('spLink').value.trim();
+    if (!raw) {
+      toast('Paste a Spotify link first', true);
+      return null;
+    }
+    const r = await fc.spotify({ action: 'resolve', uri: raw });
+    if (r.error) {
+      toast(r.error, true);
+      return null;
+    }
+    return r;
+  }
+  $('spLinkPlay').addEventListener('click', async () => {
+    const r = await spLinkUri();
+    if (!r) return;
+    await spCall({ action: 'play', uri: r.uri });
+    afterCmd();
+  });
+  $('spLinkFade').addEventListener('click', async () => {
+    const r = await spLinkUri();
+    if (!r) return;
+    spMsg(`Fading in${r.name ? ` “${r.name}”` : ''}…`);
+    await spCall({ action: 'fadeIn', uri: r.uri, sec: fadeSec() });
+    afterCmd();
+  });
+  $('spLinkCue').addEventListener('click', async () => {
+    const r = await spLinkUri();
+    if (!r) return;
+    if (SP.pickFor && cueById(SP.pickFor.id)) {
+      const c = cueById(SP.pickFor.id);
+      pushUndo(true);
+      c.spUri = r.uri;
+      c.spName = r.name || '';
+      if (!['play', 'fadein'].includes(c.spAction)) c.spAction = 'play';
+      markDirty();
+      renderRow(c);
+      if (sel() === c) renderInspector();
+      SP.pickFor = null;
+      closeModals();
+      return;
+    }
+    addSpotifyCue({ spUri: r.uri, spName: r.name || '', spAction: 'fadein' });
+    toast(`Added a cue that fades in${r.name ? ` “${r.name}”` : ' that link'}`);
   });
   $('spChangeId').addEventListener('click', () => {
     $('spSetup').hidden = false;

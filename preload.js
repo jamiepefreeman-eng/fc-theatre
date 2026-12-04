@@ -53,6 +53,7 @@ contextBridge.exposeInMainWorld('fc', {
   spotifySetClient: (id) => ipcRenderer.invoke('spotify:set-client', id),
   spotifyConnect: () => ipcRenderer.invoke('spotify:connect'),
   spotifyDisconnect: () => ipcRenderer.invoke('spotify:disconnect'),
+  spotifySetMode: (m) => ipcRenderer.invoke('spotify:set-mode', m),
   spotify: (a) => ipcRenderer.invoke('spotify:cmd', a),
   consoleConnect: (board, ip) => ipcRenderer.invoke('console:connect', { board, ip }),
   consoleDisconnect: () => ipcRenderer.invoke('console:disconnect'),

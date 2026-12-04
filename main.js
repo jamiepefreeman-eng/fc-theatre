@@ -643,6 +643,7 @@ const sp = () =>
   (spotify = new Spotify({
     file: path.join(app.getPath('userData'), 'spotify.json'),
     safeStorage,
+    tmpDir: app.getPath('userData'),
     openExternal: (u) => shell.openExternal(u),
     onEvent: (ev) => win && !win.isDestroyed() && win.webContents.send('spotify:event', ev),
   }));
@@ -656,6 +657,8 @@ ipcMain.handle('spotify:connect', async () => {
   }
 });
 ipcMain.handle('spotify:disconnect', () => sp().disconnect());
+ipcMain.handle('spotify:set-mode', (_e, m) => sp().setMode(m));
+app.on('will-quit', () => spotify && spotify.stop());
 ipcMain.handle('spotify:cmd', (_e, a) => sp().cmd(a || {}));
 
 ipcMain.handle('console:connect', (_e, { board, ip }) => desk.connect(board, ip));

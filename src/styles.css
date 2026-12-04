@@ -618,3 +618,8 @@ body.sfx-window .sfx-panel { flex: 1; padding-top: 8px; }
 .sp-row-txt b, .sp-row-txt span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sp-row-txt span { font-size: 11px; }
 #inSpUri { flex: 1; min-width: 0; }
+.sp-modes { margin: 12px 0 4px; }
+.sp-modes .view-tabs { display: inline-flex; margin: 0; }
+.sp-link { margin: 12px 0 4px; }
+.sp-link .row { gap: 8px; }
+.sp-link input { flex: 1; min-width: 0; background: var(--panel2); border: 1px solid var(--line2); border-radius: 6px; color: var(--text); padding: 7px 9px; font-family: var(--mono); font-size: 12px; }

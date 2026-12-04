@@ -655,6 +655,12 @@
         <span class="dim small" id="spUser"></span>
         <button class="btn icon ghost" data-close>✕</button>
       </div>
+      <div class="sp-modes" id="spModes" hidden>
+        <div class="view-tabs">
+          <button data-spmode="local" title="Controls the Spotify app on this computer directly. Nothing to set up.">Direct: no setup</button>
+          <button data-spmode="web" title="Uses your own Spotify developer app. Adds your playlists, search and other devices.">Spotify account: adds playlists &amp; search</button>
+        </div>
+      </div>
       <div id="spSetup">
         <p class="dim">FC Theatre controls the <b>Spotify app on this computer</b>: play, pause, skip, volume and smooth fades. The music plays from Spotify itself, so set Spotify's audio output to the interface or desk you want. You need <b>Spotify Premium</b>.</p>
         <p class="dim">Spotify only lets each person's own “developer app” do this, so there's a one-time setup (about 3 minutes):</p>
@@ -702,7 +708,16 @@
           <button class="btn ghost small" id="spOpenApp" title="Open the Spotify app">Open Spotify</button>
         </div>
         <div class="sp-msg" id="spMsg" hidden></div>
-        <div class="sp-lib-head">
+        <div class="sp-link" id="spLinkBox" hidden>
+          <div class="row" id="spLinkRow">
+            <input id="spLink" placeholder="Paste a Spotify link (in Spotify: ⋯ › Share › Copy link)" spellcheck="false" />
+            <button class="btn icon" id="spLinkPlay" title="Play it now">▶</button>
+            <button class="btn icon" id="spLinkFade" title="Fade it in">◣</button>
+            <button class="btn ghost small" id="spLinkCue" title="Add a cue that plays it">＋ Cue</button>
+          </div>
+          <p class="hint" id="spLocalNote"></p>
+        </div>
+        <div class="sp-lib-head" id="spLibHead">
           <div class="view-tabs">
             <button class="on" data-sptab="playlists">My playlists</button>
             <button data-sptab="search">Search</button>
@@ -713,10 +728,10 @@
         </div>
         <div class="sp-list" id="spList"><div class="active-empty small">Loading…</div></div>
         <div class="modal-foot">
-          <span class="dim small">Rows: ▶ play now · ◣ fade in · ＋ make a cue</span>
+          <span class="dim small" id="spRowsHint">Rows: ▶ play now · ◣ fade in · ＋ make a cue</span>
           <span class="grow"></span>
-          <button class="btn ghost small" id="spChangeId">Change Client ID</button>
-          <button class="btn ghost small" id="spDisconnect">Disconnect</button>
+          <button class="btn ghost small sp-web-only" id="spChangeId">Change Client ID</button>
+          <button class="btn ghost small sp-web-only" id="spDisconnect">Disconnect</button>
         </div>
       </div>
     </div>
