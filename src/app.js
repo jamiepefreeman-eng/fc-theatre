@@ -3969,7 +3969,22 @@
     if (!spOn()) toast('Connect Spotify (top bar › Spotify) so this cue can run');
     return c;
   }
-  $('btnAddSpotify').addEventListener('click', () => addSpotifyCue());
+  // the toolbar button offers the common Spotify cues directly
+  $('btnAddSpotify').addEventListener('click', (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    openMenu(r.left, r.bottom + 4, [
+      { label: '◣ Fade in Spotify (choose a playlist or carry on)', run: () => addSpotifyCue({ spAction: 'fadein', fadeTime: 5 }) },
+      { label: '◢ Fade out Spotify, then pause', run: () => addSpotifyCue({ spAction: 'fadeout', fadeTime: 5 }) },
+      '-',
+      { label: '▶ Play Spotify', run: () => addSpotifyCue({ spAction: 'play' }) },
+      { label: '❚❚ Pause Spotify', run: () => addSpotifyCue({ spAction: 'pause' }) },
+      { label: '⏭ Next song', run: () => addSpotifyCue({ spAction: 'next' }) },
+    ]);
+  });
+  $('spFadeOutCue').addEventListener('click', () => {
+    addSpotifyCue({ spAction: 'fadeout', fadeTime: fadeSec() || 5 });
+    toast(`Added a cue that fades Spotify out over ${fadeSec() || 5} s, then pauses`);
+  });
 
   function runSpotifyCue(c) {
     const sec = c.fadeTime || 0;

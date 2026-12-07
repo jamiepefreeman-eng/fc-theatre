@@ -261,7 +261,11 @@ class SpotifyWeb {
   async fade(to, sec, { pauseAfter = false, restoreTo = null, deviceId } = {}) {
     const id = ++this.fadeId;
     const st = await this.api('GET', '/me/player');
-    const from = st?.device?.volume_percent ?? this.lastVolume ?? 70;
+    const live = st?.device?.volume_percent ?? this.lastVolume ?? 70;
+    // the level before an earlier fade-out, if that one is still waiting to put it back
+    const from = live;
+    const restoreLevel = this.pendingRestore ?? live;
+    this.pendingRestore = null;
     if (st?.device?.supports_volume === false) {
       if (pauseAfter) await this.api('PUT', '/me/player/pause');
       return { error: 'This Spotify device doesn’t allow volume control' };
@@ -278,10 +282,20 @@ class SpotifyWeb {
     }
     if (pauseAfter && id === this.fadeId) {
       await this.api('PUT', '/me/player/pause');
-      // leave the volume where it was, so the next Play isn't silent
-      const back = restoreTo ?? from;
-      await sleep(250);
-      await this.setVolume(back, deviceId || st?.device?.id);
+      // put the volume back so the next Play isn't silent — but only once Spotify has really
+      // stopped, plus a moment, or the tail end plays at full volume (a blip)
+      const back = restoreTo ?? restoreLevel;
+      this.pendingRestore = back;
+      for (let i = 0; i < 8; i++) {
+        await sleep(250);
+        const s2 = await this.api('GET', '/me/player');
+        if (!s2 || s2.error || !s2.is_playing) break;
+      }
+      await sleep(1500);
+      if (id === this.fadeId && this.pendingRestore === back) {
+        await this.setVolume(back, deviceId || st?.device?.id);
+        this.pendingRestore = null;
+      }
     }
     return {};
   }
@@ -306,7 +320,9 @@ class SpotifyWeb {
         case 'play': // uri optional: no uri = resume
           this.fadeId++;
           return await this._withDevice(async (d) => {
-            if (a.volume != null) await this.setVolume(a.volume, d.id);
+            const vol = a.volume != null ? a.volume : this.pendingRestore;
+            this.pendingRestore = null;
+            if (vol != null) await this.setVolume(vol, d.id);
             return this.api('PUT', `/me/player/play?device_id=${d.id}`, this._playBody(a.uri));
           });
         case 'pause':
@@ -324,6 +340,7 @@ class SpotifyWeb {
           return await this.api('PUT', `/me/player/seek?position_ms=${Math.max(0, Math.round(a.ms || 0))}`);
         case 'volume':
           this.fadeId++;
+          this.pendingRestore = null;
           return await this.setVolume(a.pct);
         case 'fadeTo':
           return await this.fade(a.pct, a.sec || 0);
@@ -334,7 +351,8 @@ class SpotifyWeb {
           return await this._withDevice(async (d) => {
             this.fadeId++;
             const st = await this.api('GET', '/me/player');
-            const target = a.pct ?? st?.device?.volume_percent ?? this.lastVolume ?? 70;
+            const target = a.pct ?? this.pendingRestore ?? st?.device?.volume_percent ?? this.lastVolume ?? 70;
+            this.pendingRestore = null;
             await this.setVolume(0, d.id);
             const r = await this.api('PUT', `/me/player/play?device_id=${d.id}`, this._playBody(a.uri));
             if (r.error) {

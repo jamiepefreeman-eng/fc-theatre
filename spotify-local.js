@@ -128,9 +128,11 @@ end if`);
     const st = await this.state();
     if (st.error) return st;
     if (st.notRunning && !(await this.ensure())) return { error: 'Couldn’t open Spotify on this Mac' };
-    const cur = st.device ? st.device.volume_percent : 70;
+    // volume to return to: the level before an earlier fade-out, if that one is still pending
+    const cur = this.pendingRestore != null ? this.pendingRestore : st.device ? st.device.volume_percent : 70;
+    const live = st.device ? st.device.volume_percent : cur;
     const target = to == null ? cur : to;
-    const from = fromZero ? 0 : cur;
+    const from = fromZero ? 0 : live;
     const { steps, stepMs } = fadeSteps(from, target, sec, 20);
     if (id !== this.fadeId) return { cancelled: true };
     const lines = [];
@@ -139,8 +141,14 @@ end if`);
     else if (startPlay) lines.push('play');
     if (fromZero || startPlay || playUri) lines.push('delay 0.3');
     lines.push(`repeat with v in {${steps.join(',')}}`, '  set sound volume to v', `  delay ${(stepMs / 1000).toFixed(3)}`, 'end repeat');
-    if (pauseAfter) lines.push('pause', 'delay 0.2', `set sound volume to ${cur}`);
+    if (pauseAfter) {
+      // pause, wait until Spotify has really stopped, then give it a moment more before
+      // putting the volume back — otherwise the tail end plays at full volume (a blip)
+      lines.push('pause', 'repeat 40 times', '  if player state is not playing then exit repeat', '  delay 0.05', 'end repeat', 'delay 1.5', `set sound volume to ${cur}`);
+      this.pendingRestore = cur;
+    } else this.pendingRestore = null;
     const r = await this.tell(lines, { track: true });
+    if (!r.cancelled) this.pendingRestore = null;
     return r.cancelled ? { cancelled: true } : r.error ? { error: r.error } : {};
   }
   async cmd(a) {
@@ -158,10 +166,13 @@ end if`);
     const uri = a.uri && URI_RE.test(a.uri) ? a.uri : null;
     let r;
     switch (a.action) {
-      case 'play':
+      case 'play': {
         this.cancelFade();
-        r = await this.tell([...(a.volume != null ? [`set sound volume to ${clamp(Math.round(a.volume), 0, 100)}`] : []), uri ? `play track "${uri}"` : 'play']);
+        const vol = a.volume != null ? a.volume : this.pendingRestore;
+        this.pendingRestore = null;
+        r = await this.tell([...(vol != null ? [`set sound volume to ${clamp(Math.round(vol), 0, 100)}`] : []), uri ? `play track "${uri}"` : 'play']);
         break;
+      }
       case 'pause':
         this.cancelFade();
         r = await this.tell('pause');
@@ -183,6 +194,7 @@ end if`);
         break;
       case 'volume':
         this.cancelFade();
+        this.pendingRestore = null;
         r = await this.tell(`set sound volume to ${clamp(Math.round(a.pct), 0, 100)}`);
         break;
       case 'fadeTo':
@@ -484,7 +496,10 @@ class LocalWin {
     const id = ++this.fadeId;
     const g = await this.call('getvol');
     if (!g.ok) return { error: this._err(g) };
-    let cur = g.vol >= 0 ? Math.round(g.vol * 100) : null;
+    let live = g.vol >= 0 ? Math.round(g.vol * 100) : null;
+    // the level before an earlier fade-out, if that one is still waiting to put it back
+    let cur = this.pendingRestore != null ? this.pendingRestore : live;
+    this.pendingRestore = null;
     if (startPlay) {
       if (fromZero && cur != null) await this.setVol(0);
       const r = await this.media('play');
@@ -505,7 +520,7 @@ class LocalWin {
       return { error: 'Spotify’s volume isn’t in the Windows mixer yet — play something in Spotify once' };
     }
     const target = to == null ? cur : to;
-    const { steps, stepMs } = fadeSteps(fromZero ? 0 : cur, target, sec, 20);
+    const { steps, stepMs } = fadeSteps(fromZero ? 0 : live == null ? cur : live, target, sec, 20);
     for (const v of steps) {
       if (id !== this.fadeId) return { cancelled: true };
       const t0 = Date.now();
@@ -514,8 +529,19 @@ class LocalWin {
     }
     if (pauseAfter && id === this.fadeId) {
       await this.media('pause');
-      await sleep(200);
-      await this.setVol(cur);
+      // wait until Spotify has really stopped, then a moment more, before restoring the
+      // volume — otherwise the tail end plays at full volume (a blip)
+      this.pendingRestore = cur;
+      for (let i = 0; i < 40; i++) {
+        const st = await this.call('state');
+        if (!st.ok || st.status !== 4) break;
+        await sleep(50);
+      }
+      await sleep(1500);
+      if (id === this.fadeId && this.pendingRestore === cur) {
+        await this.setVol(cur);
+        this.pendingRestore = null;
+      }
     }
     return {};
   }
@@ -530,7 +556,9 @@ class LocalWin {
         return {};
       case 'play': {
         this.fadeId++;
-        if (a.volume != null) await this.setVol(a.volume);
+        const vol = a.volume != null ? a.volume : this.pendingRestore;
+        this.pendingRestore = null;
+        if (vol != null) await this.setVol(vol);
         const r = await this.media('play');
         return a.uri && !r.error ? { ...r, note: 'On Windows, Spotify plays whatever it has loaded — the link was ignored' } : r;
       }
@@ -549,6 +577,7 @@ class LocalWin {
         return this.media('seek', { ms: a.ms || 0 });
       case 'volume': {
         this.fadeId++;
+        this.pendingRestore = null;
         const r = await this.setVol(a.pct);
         return r.error ? r : r.n ? {} : { error: 'Spotify’s volume isn’t in the Windows mixer yet — play something in Spotify once' };
       }
