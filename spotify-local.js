@@ -68,6 +68,9 @@ class LocalMac {
       this.fadeProc = null;
     }
   }
+  stop() {
+    this.cancelFade();
+  }
   async running() {
     const r = await this.run('return application "Spotify" is running');
     return r.out === 'true';

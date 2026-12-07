@@ -2134,9 +2134,16 @@
     fc.on('app:request-close', async () => {
       if (S.dirty) {
         if (confirm(`Save changes to “${S.show.name}” before closing?`)) {
-          if (!(await saveShow(false))) return;
-        } else if (!confirm('Close without saving? Your changes will be lost.')) return;
+          if (!(await saveShow(false))) return fc.cancelClose && fc.cancelClose();
+        } else if (!confirm('Close without saving? Your changes will be lost.')) return fc.cancelClose && fc.cancelClose();
       }
+      // stop sound and close the sound effects window before going
+      try {
+        engine.stopAll(0);
+      } catch {}
+      try {
+        if (P.win && !P.win.closed) P.win.close();
+      } catch {}
       fc.confirmClose();
     });
     fc.info().then((i) => {

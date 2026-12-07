@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('fc', {
   openBackups: (showPath) => ipcRenderer.invoke('show:open-backups', showPath),
   resolveRel: (showPath, rel) => ipcRenderer.invoke('path:resolve-rel', showPath, rel),
   confirmClose: () => ipcRenderer.invoke('app:confirm-close'),
+  cancelClose: () => ipcRenderer.invoke('app:cancel-close'),
 
   // YouTube
   ytDownload: (id, url) => ipcRenderer.invoke('yt:download', { id, url }),

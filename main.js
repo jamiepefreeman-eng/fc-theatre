@@ -38,11 +38,20 @@ function createWindow() {
 
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
 
-  // Warn before closing with unsaved changes
+  // Warn before closing with unsaved changes. Holding the close also cancels a Quit, so
+  // the renderer's answer (app:confirm-close) finishes the job and quits the app.
   win.on('close', (e) => {
-    if (win.__forceClose) return;
+    if (win.__forceClose || win.webContents.isCrashed()) return;
     e.preventDefault();
     win.webContents.send('app:request-close');
+    // if the window can't answer (hung or crashed page), don't trap the user
+    clearTimeout(win.__closeTimer);
+    win.__closeTimer = setTimeout(() => {
+      if (win && !win.isDestroyed() && !win.__answered && win.webContents.isCrashed()) forceQuit();
+    }, 4000);
+  });
+  win.webContents.on('render-process-gone', () => {
+    if (quitting) forceQuit();
   });
 
   win.webContents.on('did-finish-load', () => {
@@ -158,9 +167,22 @@ app.whenReady().then(() => {
   });
 });
 
-app.on('window-all-closed', () => {
-  if (!isMac) app.quit();
+// FC Theatre is a one-window app: closing its window quits it, on Mac too
+// (otherwise it lingers in the Dock with no window and looks stuck)
+app.on('window-all-closed', () => app.quit());
+
+let quitting = false;
+app.on('before-quit', () => {
+  quitting = true;
 });
+function forceQuit() {
+  quitting = true;
+  for (const w of BrowserWindow.getAllWindows()) {
+    w.__forceClose = true;
+    if (!w.isDestroyed()) w.destroy();
+  }
+  app.quit();
+}
 
 // ───────────────────────── Files & shows ─────────────────────────
 const AUDIO_EXT = ['wav', 'mp3', 'm4a', 'aac', 'aif', 'aiff', 'flac', 'ogg', 'opus', 'webm', 'mp4'];
@@ -387,9 +409,17 @@ ipcMain.handle('shell:open-external', async (_e, url) => {
 
 ipcMain.handle('app:confirm-close', () => {
   if (win) {
+    win.__answered = true;
     win.__forceClose = true;
     win.close();
   }
+  // closing the main window always ends the app (also completes a Quit that the
+  // unsaved-changes check had to hold up)
+  setTimeout(() => app.quit(), 0);
+});
+// the person chose to keep the window open: a Quit in progress is cancelled
+ipcMain.handle('app:cancel-close', () => {
+  quitting = false;
 });
 
 // The operating system's current UTC offset in minutes (east positive).
@@ -679,6 +709,12 @@ ipcMain.handle('console:query-dcas', (_e, count) => desk.queryDcas(count || 8));
 ipcMain.handle('console:set-dca-name', (_e, n, name) => desk.setDcaName(n, name));
 
 app.on('will-quit', () => {
-  remote.stop();
-  desk.close();
+  try {
+    remote.stop();
+  } catch {}
+  try {
+    desk.close();
+  } catch {}
+  // a background helper must never keep the app alive
+  setTimeout(() => process.exit(0), 3000).unref();
 });
