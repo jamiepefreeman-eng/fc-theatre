@@ -1,4 +1,4 @@
-// FC Theatre — anti-feedback detector core ("feedback-core")
+// Theatre Control — anti-feedback detector core ("feedback-core")
 // Pure DSP: no DOM, no Web Audio. Feed it time-domain frames; it returns the
 // spectrum and a scored list of ringing peaks. Runs in the app and in Node tests.
 //

@@ -1,4 +1,4 @@
-// FC Theatre — safe bridge between the app window and the system
+// Theatre Control — safe bridge between the app window and the system
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('fc', {

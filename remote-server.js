@@ -1,4 +1,4 @@
-// FC Theatre — remote control web server (no external dependencies)
+// Theatre Control — remote control web server (no external dependencies)
 // Phones/tablets on the same network open http://<this computer>:<port>
 // and get a live remote. State streams via Server-Sent Events; commands come in via POST.
 

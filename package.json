@@ -1,8 +1,8 @@
 {
   "name": "fc-theatre",
-  "productName": "FC Theatre",
-  "version": "1.13.2",
-  "description": "Live theatre sound cue playback by Freeman Creative",
+  "productName": "Theatre Control",
+  "version": "1.14.0",
+  "description": "Theatre Control — live sound cues for theatre. Designed by Freeman Creative.",
   "author": "Freeman Creative",
   "license": "UNLICENSED",
   "main": "main.js",
@@ -21,8 +21,8 @@
   },
   "build": {
     "appId": "com.freemancreative.fctheatre",
-    "productName": "FC Theatre",
-    "copyright": "\u00a9 2026 Freeman Creative",
+    "productName": "Theatre Control",
+    "copyright": "© 2026 Freeman Creative",
     "files": [
       "main.js",
       "preload.js",
@@ -36,17 +36,17 @@
     "fileAssociations": [
       {
         "ext": "fcshow",
-        "name": "FC Theatre Show",
+        "name": "Theatre Control Show",
         "role": "Editor"
       }
     ],
     "mac": {
       "category": "public.app-category.music",
-      "icon": "assets/icon.png",
+      "icon": "assets/icon.icns",
       "identity": "-",
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
-      "artifactName": "FC-Theatre-${version}-mac.${ext}",
+      "artifactName": "Theatre-Control-${version}-mac.${ext}",
       "target": [
         {
           "target": "pkg",
@@ -56,13 +56,13 @@
         }
       ],
       "extendInfo": {
-        "NSLocalNetworkUsageDescription": "FC Theatre talks to your sound console and to phones or tablets used as remotes on your local network.",
-        "NSAppleEventsUsageDescription": "FC Theatre controls the Spotify app (play, pause, skip, volume and fades) when you use its Spotify remote.",
-        "NSMicrophoneUsageDescription": "FC Theatre listens to your mixer's main output (through the USB card or an audio interface) to find and stop feedback."
+        "NSLocalNetworkUsageDescription": "Theatre Control talks to your sound console and to phones or tablets used as remotes on your local network.",
+        "NSAppleEventsUsageDescription": "Theatre Control controls the Spotify app (play, pause, skip, volume and fades) when you use its Spotify remote.",
+        "NSMicrophoneUsageDescription": "Theatre Control listens to your mixer's main output (through the USB card or an audio interface) to find and stop feedback."
       }
     },
     "win": {
-      "icon": "assets/icon.png",
+      "icon": "assets/icon.ico",
       "target": [
         {
           "target": "nsis",
@@ -78,14 +78,14 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "FC Theatre",
-      "artifactName": "FC-Theatre-${version}-setup.${ext}"
+      "shortcutName": "Theatre Control",
+      "artifactName": "Theatre-Control-${version}-setup.${ext}"
     },
     "pkg": {
       "installLocation": "/Applications",
       "isRelocatable": false,
       "identity": null,
-      "artifactName": "FC-Theatre-${version}-mac.${ext}"
+      "artifactName": "Theatre-Control-${version}-mac.${ext}"
     }
   }
 }

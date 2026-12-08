@@ -1,4 +1,4 @@
-// FC Theatre — tiny QR code generator (byte mode, error correction M, versions 1–10)
+// Theatre Control — tiny QR code generator (byte mode, error correction M, versions 1–10)
 // Based on the standard QR algorithm (ISO/IEC 18004). No dependencies.
 (function () {
   const ECC_M = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26]; // EC codewords per block

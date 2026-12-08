@@ -1,4 +1,4 @@
-// FC Theatre — app logic
+// Theatre Control — app logic
 // Freeman Creative · 2026
 (function () {
   'use strict';
@@ -74,7 +74,7 @@
   // ───────────────────────── Show model ─────────────────────────
   function newShow() {
     return {
-      app: 'FC Theatre',
+      app: 'Theatre Control',
       version: 1,
       name: 'Untitled Show',
       settings: { masterDb: 0, outputDeviceId: '', panicFade: 2, defFadeIn: 0, defFadeOut: 0, autoAdvance: true },
@@ -1769,7 +1769,7 @@
 
   // ───────────────────────── Show files ─────────────────────────
   function loadShowData(data, path, { dirty = false, standby = null } = {}) {
-    if (!data || !Array.isArray(data.cues)) throw new Error('Not an FC Theatre show file');
+    if (!data || !Array.isArray(data.cues)) throw new Error('Not an Theatre Control show file');
     stopAll();
     const def = newShow();
     S.show = { ...def, ...data, settings: { ...def.settings, ...(data.settings || {}) }, console: { ...def.console, ...(data.console || {}) }, feedback: { sets: {}, ...(data.feedback || {}) } };
@@ -2032,7 +2032,7 @@
   });
 
   async function startDownload(url) {
-    if (!fc.isDesktop) return toast('YouTube import needs the FC Theatre desktop app', true);
+    if (!fc.isDesktop) return toast('YouTube import needs the Theatre Control desktop app', true);
     const id = uid();
     downloads.set(id, { id, url, state: 'run', percent: 0, status: 'Queued…' });
     renderDownloads();
@@ -2149,7 +2149,7 @@
     fc.info().then((i) => {
       $('appVersion').textContent = 'v' + i.version;
       $('brandVer').textContent = 'v' + i.version;
-      document.title = `FC Theatre ${i.version}`;
+      document.title = `Theatre Control ${i.version}`;
     });
   }
 
@@ -2799,7 +2799,7 @@
     const dcas = dcaList();
     $('dcaSetup').hidden = !c.useDca;
     $('dcaNames').innerHTML = dcas
-      .map((d) => d.n === c.liveDca ? `<label class="dca-name live-dca" title="Reserved: FC Theatre keeps every unmuted mic on this DCA"><b>DCA ${d.n}</b><input value="LIVE MICS" disabled /></label>` : `<label class="dca-name"><b>DCA ${d.n}</b><input data-dca-name="${d.n}" value="${esc(d.name || '')}" placeholder="e.g. ${['Leads', 'Supporting', 'Ensemble', 'Kids', 'Choir', 'Narrator', 'Band', 'FX'][d.n - 1] || ''}" maxlength="12" /></label>`)
+      .map((d) => d.n === c.liveDca ? `<label class="dca-name live-dca" title="Reserved: Theatre Control keeps every unmuted mic on this DCA"><b>DCA ${d.n}</b><input value="LIVE MICS" disabled /></label>` : `<label class="dca-name"><b>DCA ${d.n}</b><input data-dca-name="${d.n}" value="${esc(d.name || '')}" placeholder="e.g. ${['Leads', 'Supporting', 'Ensemble', 'Kids', 'Choir', 'Narrator', 'Band', 'FX'][d.n - 1] || ''}" maxlength="12" /></label>`)
       .join('');
     $('dcaSetup').hidden = !c.useDca && !c.liveDca;
     if (!c.mics.length) {
@@ -3565,7 +3565,7 @@
 
   // ───────────────────────── Spotify remote ─────────────────────────
   // Controls the Spotify app (Spotify Connect) through the main process. The music never
-  // passes through FC Theatre's engine — these are remote-control commands only.
+  // passes through Theatre Control's engine — these are remote-control commands only.
   const SP = { status: null, state: null, playlists: null, tab: 'playlists', results: [], pickFor: null, polling: null, lastErr: '', busy: false, devices: [] };
   const spOn = () => fc.isDesktop && SP.status && (SP.status.mode === 'local' || SP.status.connected);
   const spLocal = () => SP.status && SP.status.mode === 'local';
@@ -3617,8 +3617,8 @@
     $('spLinkBox').hidden = caps.browse;
     $('spLinkRow').hidden = !caps.playUri;
     $('spLocalNote').innerHTML = caps.playUri
-      ? 'Paste a song, album or playlist link to play it. For your playlists and search inside FC Theatre, switch to <b>Spotify account</b> above.'
-      : 'On Windows, FC Theatre controls whatever Spotify has loaded: <b>start your playlist in Spotify</b>, then play, pause, skip and fade from here or from cues. To choose what plays from FC Theatre, switch to <b>Spotify account</b> above.';
+      ? 'Paste a song, album or playlist link to play it. For your playlists and search inside Theatre Control, switch to <b>Spotify account</b> above.'
+      : 'On Windows, Theatre Control controls whatever Spotify has loaded: <b>start your playlist in Spotify</b>, then play, pause, skip and fade from here or from cues. To choose what plays from Theatre Control, switch to <b>Spotify account</b> above.';
     $('spDevice').hidden = !caps.devices;
     $('spDevRefresh').hidden = !caps.devices;
     document.querySelectorAll('.sp-web-only').forEach((el) => (el.hidden = local));
@@ -4358,7 +4358,7 @@
 
   function removePad(p) {
     if (!p) return;
-    if (!p.builtin && !confirm(`Remove “${p.name}” from your sound effects?\n\nThe audio file stays in Music › FC Theatre › Sound Effects.`)) return;
+    if (!p.builtin && !confirm(`Remove “${p.name}” from your sound effects?\n\nThe audio file stays in Music › Theatre Control › Sound Effects.`)) return;
     engine.stopCue(p.id, 0.05);
     P.pads = P.pads.filter((x) => x !== p);
     if (p.builtin) P.removed.add(p.builtin);
@@ -4639,7 +4639,7 @@
     }
     const d = w.document;
     d.open();
-    d.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Sound Effects — FC Theatre</title>
+    d.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Sound Effects — Theatre Control</title>
       <link rel="stylesheet" href="${new URL('styles.css', location.href).href}"></head>
       <body class="sfx-window${document.body.classList.contains('mac') ? ' mac' : ''}"></body></html>`);
     d.close();

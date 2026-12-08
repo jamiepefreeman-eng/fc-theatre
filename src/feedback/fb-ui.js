@@ -1,4 +1,4 @@
-// FC Theatre — anti-feedback engine: input, modes, desk control, practice room and screens.
+// Theatre Control — anti-feedback engine: input, modes, desk control, practice room and screens.
 // The detection itself lives in fb-core.js (pure DSP, shared design with Production Suite).
 (function () {
   'use strict';

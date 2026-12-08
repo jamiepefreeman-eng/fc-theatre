@@ -1,4 +1,4 @@
-// FC Theatre — Electron main process
+// Theatre Control — Electron main process
 // Freeman Creative · 2026
 
 const { app, BrowserWindow, ipcMain, dialog, shell, net, Menu, safeStorage } = require('electron');
@@ -9,6 +9,18 @@ const { spawn } = require('child_process');
 const { RemoteServer } = require('./remote-server');
 const { ConsoleLink } = require('./console');
 const { Spotify } = require('./spotify');
+
+// The app used to be called "FC Theatre". Keep using its settings folder (sound effects
+// library, layout, Spotify setup, recent shows…) so nothing is lost after the rename.
+try {
+  const oldData = path.join(app.getPath('appData'), 'FC Theatre');
+  if (!fs.existsSync(app.getPath('userData')) && fs.existsSync(oldData)) app.setPath('userData', oldData);
+} catch {}
+// Music/<app>/…: an existing "FC Theatre" folder keeps being used; new installs get "Theatre Control"
+function musicRoot() {
+  const old = path.join(app.getPath('music'), 'FC Theatre');
+  return fs.existsSync(old) ? old : path.join(app.getPath('music'), 'Theatre Control');
+}
 
 const isMac = process.platform === 'darwin';
 const isWin = process.platform === 'win32';
@@ -24,7 +36,7 @@ function createWindow() {
     minWidth: 1100,
     minHeight: 700,
     backgroundColor: '#121212',
-    title: 'FC Theatre',
+    title: 'Theatre Control',
     icon: path.join(__dirname, 'assets', 'icon.png'),
     titleBarStyle: isMac ? 'hiddenInset' : 'default',
     webPreferences: {
@@ -68,7 +80,7 @@ function createWindow() {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
-          title: 'Sound Effects — FC Theatre',
+          title: 'Sound Effects — Theatre Control',
           backgroundColor: '#171717',
           minWidth: 420,
           minHeight: 300,
@@ -167,7 +179,7 @@ app.whenReady().then(() => {
   });
 });
 
-// FC Theatre is a one-window app: closing its window quits it, on Mac too
+// Theatre Control is a one-window app: closing its window quits it, on Mac too
 // (otherwise it lingers in the Dock with no window and looks stuck)
 app.on('window-all-closed', () => app.quit());
 
@@ -212,11 +224,11 @@ ipcMain.handle('file:exists', async (_e, filePath) => {
 
 // ───────────────────────── Sound effects library ─────────────────────────
 // Built-in effects ship inside the app (assets/sfx). Sounds you add are copied into
-// Music/FC Theatre/Sound Effects so the library keeps working if the originals move.
+// Music/Theatre Control/Sound Effects so the library keeps working if the originals move.
 // A built-in effect placed in a show is copied there too, so the show never points inside the app.
 const SFX_BUILTIN = path.join(__dirname, 'assets', 'sfx');
 function sfxDir(sub) {
-  const d = path.join(app.getPath('music'), 'FC Theatre', 'Sound Effects', ...(sub ? [sub] : []));
+  const d = path.join(musicRoot(), 'Sound Effects', ...(sub ? [sub] : []));
   fs.mkdirSync(d, { recursive: true });
   return d;
 }
@@ -244,7 +256,7 @@ ipcMain.handle('sfx:import', async (_e, paths) => {
   for (const src of paths || []) {
     try {
       // already in the library folder? use it where it is
-      if (path.dirname(path.resolve(src)).startsWith(path.resolve(path.join(app.getPath('music'), 'FC Theatre', 'Sound Effects')))) {
+      if (path.dirname(path.resolve(src)).startsWith(path.resolve(path.join(musicRoot(), 'Sound Effects')))) {
         out.push({ src, path: src });
         continue;
       }
@@ -286,7 +298,7 @@ ipcMain.handle('show:open', async () => {
   const r = await dialog.showOpenDialog(win, {
     title: 'Open show',
     properties: ['openFile'],
-    filters: [{ name: 'FC Theatre Show', extensions: ['fcshow', 'json'] }],
+    filters: [{ name: 'Theatre Control Show', extensions: ['fcshow', 'json'] }],
   });
   if (r.canceled) return null;
   return readShow(r.filePaths[0]);
@@ -305,7 +317,7 @@ ipcMain.handle('show:save', async (_e, { path: p, data, saveAs }) => {
     const r = await dialog.showSaveDialog(win, {
       title: 'Save show',
       defaultPath: target || path.join(app.getPath('documents'), `${data.name || 'Untitled Show'}.fcshow`),
-      filters: [{ name: 'FC Theatre Show', extensions: ['fcshow'] }],
+      filters: [{ name: 'Theatre Control Show', extensions: ['fcshow'] }],
     });
     if (r.canceled) return null;
     target = r.filePath;
@@ -465,7 +477,7 @@ function binDir() {
 }
 
 function ytDownloadDir() {
-  const d = path.join(app.getPath('music'), 'FC Theatre', 'YouTube');
+  const d = path.join(musicRoot(), 'YouTube');
   fs.mkdirSync(d, { recursive: true });
   return d;
 }
@@ -517,7 +529,7 @@ async function ensureYtDlp(onStatus) {
 }
 
 // yt-dlp now needs a JavaScript runtime for YouTube. Prefer Deno/Node if installed,
-// otherwise run FC Theatre's own built-in Node (Electron in node mode).
+// otherwise run Theatre Control's own built-in Node (Electron in node mode).
 function jsRuntimeArgs() {
   const deno = findOnPath(isWin ? ['deno.exe'] : ['deno']);
   if (deno) return { args: ['--js-runtimes', `deno:${deno}`], env: {} };
@@ -642,7 +654,7 @@ ipcMain.handle('yt:open-folder', () => shell.openPath(ytDownloadDir()));
 // ───────────────────────── Remote control (phone / tablet) ─────────────────────────
 const remote = new RemoteServer({
   root: path.join(__dirname, 'src'),
-  logoPath: path.join(__dirname, 'assets', 'FC_Emblem.png'),
+  logoPath: path.join(__dirname, 'assets', 'logo-256.png'),
   onCommand: (cmd) => {
     if (win && !win.isDestroyed()) win.webContents.send('remote:cmd', cmd);
   },

@@ -54,7 +54,7 @@ class LocalMac {
     });
   }
   _explain(err) {
-    if (/-1743|not allowed|Not authori[sz]ed/i.test(err)) return 'macOS blocked FC Theatre from controlling Spotify — allow it in System Settings › Privacy & Security › Automation › FC Theatre › Spotify';
+    if (/-1743|not allowed|Not authori[sz]ed/i.test(err)) return 'macOS blocked Theatre Control from controlling Spotify — allow it in System Settings › Privacy & Security › Automation › Theatre Control › Spotify';
     if (/-600|isn.t running/i.test(err)) return 'NOT_RUNNING';
     if (/-1728|Can.t get/i.test(err)) return 'Spotify didn’t understand that — is it signed in?';
     return (err || 'AppleScript error').trim().split('\n').pop();

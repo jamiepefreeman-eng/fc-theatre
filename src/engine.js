@@ -1,4 +1,4 @@
-// FC Theatre — audio engine (Web Audio)
+// Theatre Control — audio engine (Web Audio)
 // Signal chain per playing cue:
 // source → HPF → low shelf → mid peak → high shelf → LPF → env (fade in/out) → level (fade cues) → volume → pan → master
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds FC Theatre's built-in sound effects library.
+// Builds Theatre Control's built-in sound effects library.
 // Every sound is synthesized here from scratch (no recordings, no licences to worry about),
 // written as 44.1 kHz mono WAV files into assets/sfx/, with assets/sfx/index.json listing them.
 // Runs automatically before `npm start` and in the installer build. Deterministic: same output every run.

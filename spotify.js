@@ -1,6 +1,6 @@
-// Spotify remote for FC Theatre (main process).
+// Spotify remote for Theatre Control (main process).
 // Controls the Spotify app on this computer (or any Spotify Connect device) through the
-// Spotify Web API. Audio stays in Spotify — FC Theatre only sends play / pause / volume.
+// Spotify Web API. Audio stays in Spotify — Theatre Control only sends play / pause / volume.
 // Sign-in uses Authorization Code + PKCE with a loopback redirect, so no client secret is
 // ever stored: the user pastes the Client ID of their own Spotify developer app.
 'use strict';
@@ -113,14 +113,14 @@ class SpotifyWeb {
         }
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         if (u.searchParams.get('state') !== state) {
-          res.end(page('Something went wrong', 'Please try connecting again from FC Theatre.'));
+          res.end(page('Something went wrong', 'Please try connecting again from Theatre Control.'));
           return finish(new Error('Sign-in was interrupted — please try again'));
         }
         if (u.searchParams.get('error')) {
           res.end(page('Not connected', 'Spotify access was not allowed. You can close this tab.'));
           return finish(new Error(u.searchParams.get('error') === 'access_denied' ? 'Spotify access was not allowed' : u.searchParams.get('error')));
         }
-        res.end(page('Connected to FC Theatre', 'You can close this tab and go back to FC Theatre.'));
+        res.end(page('Connected to Theatre Control', 'You can close this tab and go back to Theatre Control.'));
         finish(null, { code: u.searchParams.get('code'), redirect: `http://127.0.0.1:${server.address().port}/callback` });
       });
       const timer = setTimeout(() => finish(new Error('Sign-in timed out — please try again')), 5 * 60 * 1000);
@@ -233,7 +233,7 @@ class SpotifyWeb {
 
   async _withDevice(fn) {
     const d = await this.device();
-    if (!d) return { error: 'Open Spotify on this computer (and sign in) — FC Theatre couldn’t find it' };
+    if (!d) return { error: 'Open Spotify on this computer (and sign in) — Theatre Control couldn’t find it' };
     const r = await fn(d);
     if (r && r.error === 'NO_DEVICE') {
       // device asleep: wake it with a transfer, then try once more

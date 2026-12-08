@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: https://i.scdn.co https://*.scdn.co https://mosaic.scdn.co https://image-cdn-ak.spotifycdn.com https://image-cdn-fa.spotifycdn.com; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
-  <title>FC Theatre</title>
+  <title>Theatre Control</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -11,10 +11,10 @@
     <!-- ───────── Top bar ───────── -->
     <header class="topbar">
       <div class="brand">
-        <img class="brand-mark" src="../assets/FC_Emblem.png" alt="FC" data-fallback="../assets/fc-emblem.svg" />
+        <img class="brand-mark" src="../assets/theatre-control.svg" alt="Theatre Control" />
         <div class="brand-text">
-          <span class="brand-name">FC THEATRE</span>
-          <span class="brand-sub">— FREEMAN CREATIVE — <span class="brand-ver" id="brandVer"></span></span>
+          <span class="brand-name">THEATRE CONTROL <span class="brand-ver" id="brandVer"></span></span>
+          <span class="brand-sub">designed by Freeman Creative</span>
         </div>
       </div>
 
@@ -44,7 +44,7 @@
         <button class="btn remote-btn" id="btnConsole" title="Sound console (X32 / M32 / X Air) and mic scenes"><span class="rdot" id="consoleDot"></span>Console</button>
         <button class="btn remote-btn" id="btnSpotify" title="Spotify remote — control the Spotify app for pre-show, interval and rehearsals"><span class="rdot" id="spotifyDot"></span>Spotify</button>
         <button class="btn remote-btn" id="btnMidi" title="MIDI controller setup"><span class="rdot" id="midiDot"></span>MIDI</button>
-        <button class="btn remote-btn" id="btnRemote" title="Control FC Theatre from a phone or tablet"><span class="rdot" id="remoteDot"></span>Remote</button>
+        <button class="btn remote-btn" id="btnRemote" title="Control Theatre Control from a phone or tablet"><span class="rdot" id="remoteDot"></span>Remote</button>
         <div class="clock mono" id="clock">00:00:00</div>
         <button class="btn icon" id="btnSettings" title="Settings">⚙</button>
       </div>
@@ -518,7 +518,7 @@
       </div>
       <div class="about">
         <img src="../assets/FC_Full_Logo_White.png" alt="Freeman Creative" data-fallback="../assets/fc-emblem.svg" />
-        <div><b>FC Theatre</b> <span id="appVersion"></span><br /><span class="dim">Freeman Creative · Brandon MB · Finding Wonder · Revealing Jesus</span></div>
+        <div><b>Theatre Control</b> <span id="appVersion"></span><br /><span class="dim">Freeman Creative · Brandon MB · Finding Wonder · Revealing Jesus</span></div>
       </div>
     </div>
   </div>
@@ -579,7 +579,7 @@
 
           <div class="dim small-cap" style="margin-top:12px">MAIN LR EQ BANDS IT MAY USE</div>
           <div class="fb-bands" id="fbBands"></div>
-          <p class="hint">FC Theatre only ever writes to these bands, and never touches faders or mutes. Notches are narrow (Q 9), start at −3 dB and go no deeper than −12 dB.</p>
+          <p class="hint">Theatre Control only ever writes to these bands, and never touches faders or mutes. Notches are narrow (Q 9), start at −3 dB and go no deeper than −12 dB.</p>
           <div class="fb-desk" id="fbDesk"></div>
         </div>
       </div>
@@ -610,7 +610,7 @@
       </div>
 
       <div class="con-sec">
-        <div class="dim small-cap">2 · ACTOR MICS &amp; DCA GROUPS <span class="dim" style="letter-spacing:0;font-weight:400">— the channels FC Theatre is allowed to mute and unmute. Band and playback channels stay untouched.</span></div>
+        <div class="dim small-cap">2 · ACTOR MICS &amp; DCA GROUPS <span class="dim" style="letter-spacing:0;font-weight:400">— the channels Theatre Control is allowed to mute and unmute. Band and playback channels stay untouched.</span></div>
         <div class="row con-row">
           <input id="conAddCh" class="mono" placeholder="Channels, e.g. 1-12" style="width:170px" />
           <button class="btn" id="btnConAddCh">Add mics</button>
@@ -662,11 +662,11 @@
         </div>
       </div>
       <div id="spSetup">
-        <p class="dim">FC Theatre controls the <b>Spotify app on this computer</b>: play, pause, skip, volume and smooth fades. The music plays from Spotify itself, so set Spotify's audio output to the interface or desk you want. You need <b>Spotify Premium</b>.</p>
+        <p class="dim">Theatre Control controls the <b>Spotify app on this computer</b>: play, pause, skip, volume and smooth fades. The music plays from Spotify itself, so set Spotify's audio output to the interface or desk you want. You need <b>Spotify Premium</b>.</p>
         <p class="dim">Spotify only lets each person's own “developer app” do this, so there's a one-time setup (about 3 minutes):</p>
         <ol class="sp-steps">
           <li>Go to <a href="#" data-ext="https://developer.spotify.com/dashboard">developer.spotify.com/dashboard</a> and log in with your Spotify account.</li>
-          <li>Click <b>Create app</b>. Name it <i>FC Theatre</i>, write anything for the description.</li>
+          <li>Click <b>Create app</b>. Name it <i>Theatre Control</i>, write anything for the description.</li>
           <li>Under <b>Redirect URIs</b>, add exactly: <code class="sp-copy" title="Click to copy">http://127.0.0.1/callback</code></li>
           <li>Tick <b>Web API</b>, agree to the terms and <b>Save</b>.</li>
           <li>Open the app's <b>Settings</b>, copy the <b>Client ID</b> and paste it here:</li>
@@ -676,7 +676,7 @@
           <button class="btn primary" id="spConnect">Connect to Spotify</button>
         </div>
         <p class="hint" id="spSetupMsg"></p>
-        <p class="hint">Your browser opens so you can allow access. FC Theatre keeps only a sign-in token on this computer, never your password. Spotify's own terms say it's for personal listening, not for playing to a public audience; for house music in a venue, use music you're licensed to play.</p>
+        <p class="hint">Your browser opens so you can allow access. Theatre Control keeps only a sign-in token on this computer, never your password. Spotify's own terms say it's for personal listening, not for playing to a public audience; for house music in a venue, use music you're licensed to play.</p>
       </div>
       <div id="spMain" hidden>
         <div class="sp-now">

@@ -10,7 +10,7 @@
 <meta name="theme-color" content="#121212" />
 <link rel="apple-touch-icon" href="/logo.png" />
 <link rel="icon" href="/logo.png" />
-<title>FC Theatre Remote</title>
+<title>Theatre Control Remote</title>
 <style>
   :root { --bg:#121212; --panel:#1c1c1c; --panel2:#262626; --line:#2e2e2e; --text:#f1f1f1; --dim:#9a9a9a; --orange:#cf8035; --green:#4cc27a; --red:#e0524a; --amber:#e5b33c;
     --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
@@ -127,8 +127,8 @@
 </head>
 <body>
   <header>
-    <img src="/logo.png" alt="FC" />
-    <div class="ht"><b>FC THEATRE</b><span id="show">Connecting…</span></div>
+    <img src="/logo.png" alt="Theatre Control" />
+    <div class="ht"><b>THEATRE CONTROL</b><span id="show">Connecting…</span></div>
     <div class="conn" id="conn"><span class="dot"></span><span id="connText">Offline</span></div>
   </header>
 
@@ -184,8 +184,8 @@
   <div class="overlay" id="pinBox" hidden>
     <div class="card">
       <img src="/logo.png" alt="" />
-      <h2>FC Theatre Remote</h2>
-      <p id="pinMsg">Enter the PIN shown in FC Theatre.</p>
+      <h2>Theatre Control Remote</h2>
+      <p id="pinMsg">Enter the PIN shown in Theatre Control.</p>
       <input id="pin" inputmode="numeric" maxlength="8" autocomplete="off" />
       <button id="pinGo">Connect</button>
     </div>
@@ -220,7 +220,7 @@
 
   function showPin(msg) {
     $('pinBox').hidden = false;
-    $('pinMsg').textContent = msg || 'Enter the PIN shown in FC Theatre.';
+    $('pinMsg').textContent = msg || 'Enter the PIN shown in Theatre Control.';
     $('pinMsg').classList.toggle('err', !!msg);
     $('pin').value = '';
     setTimeout(() => $('pin').focus(), 50);
